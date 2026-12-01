@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getBookContentMode } from "@/lib/kdp/editorial-book-mode";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { Card } from "@/components/ui/card";
@@ -119,6 +120,7 @@ export default async function BookSettingsPage({
   }
 
   const { book, settings } = detailResult.data;
+  const editorial = await getBookContentMode(supabase, book.id).catch(() => null) === "editorial";
 
   return (
     <AppShell
@@ -127,6 +129,7 @@ export default async function BookSettingsPage({
       description="Formato, carta, font e margini usati dal flusso guidato del libretto."
       actions={
         <>
+          {editorial ? <Link className="button" href={`/libri/${book.id}/stampa`}>Preset e anteprima PDF</Link> : null}
           <Link className="secondary-button" href={`/libri/${book.id}`}>
             Torna al libretto
           </Link>

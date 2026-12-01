@@ -12,12 +12,13 @@ const section = fixture.sections[1].id;
 before(async () => {
   // Supabase platform stubs only; application tables, constraints and RLS are
   // replayed from the repository's real migrations. No network/database URL.
-  await db.exec(`create role anon; create role authenticated;
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
     create function auth.jwt() returns jsonb language sql stable as $$ select jsonb_build_object('sub',auth.uid(),'email','test@example.invalid') $$;
     grant usage on schema auth to authenticated,anon;
     create schema storage; create table storage.objects(id uuid, bucket_id text,name text);
+    create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
     create function storage.foldername(text) returns text[] language sql immutable as $$ select string_to_array($1,'/') $$;
   `);
   for (const name of fs.readdirSync(migrationDir).filter(n => n.endsWith('.sql')).sort()) {

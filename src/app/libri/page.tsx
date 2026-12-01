@@ -2,24 +2,12 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { EmptyState } from "@/components/ui/empty-state";
-import { BookVisibilityBadge } from "@/components/kdp/book-visibility-badge";
-import { StatusPill } from "@/components/ui/status-pill";
-import {
-  AI_USAGE_LABELS,
-  BOOK_STATUS_OPTIONS,
-  BOOK_STATUSES,
-  type AiUsageType,
-  type BookStatus,
-} from "@/lib/kdp/constants";
-import { isBookArchived, listBooks, type KdpBook } from "@/lib/kdp/books";
+import { BookLibrary } from "@/app/libri/book-library";
+import { listBooks } from "@/lib/kdp/books";
 import {
   createClient,
   hasSupabaseServerConfig,
 } from "@/lib/supabase/server";
-import {
-  ArchiveBookForm,
-  RestoreBookForm,
-} from "@/app/libri/book-archive-actions";
 
 type BooksPageProps = {
   searchParams: Promise<{
@@ -29,36 +17,10 @@ type BooksPageProps = {
   }>;
 };
 
-const dateFormatter = new Intl.DateTimeFormat("it-IT", {
-  day: "2-digit",
-  month: "short",
-  year: "numeric",
-});
-
 const STATUS_MESSAGES: Record<string, string> = {
   book_archived: "Libretto archiviato. Lo trovi nella vista Archiviati.",
   book_restored: "Libretto ripristinato nel flusso di lavoro.",
 };
-
-function toBookStatus(book: KdpBook): BookStatus {
-  if (isBookArchived(book)) {
-    return "archived";
-  }
-
-  const status = book.status;
-
-  return BOOK_STATUSES.includes(status as BookStatus)
-    ? (status as BookStatus)
-    : "draft";
-}
-
-function formatAiUsage(aiUsageType: string) {
-  return AI_USAGE_LABELS[aiUsageType as AiUsageType] ?? aiUsageType;
-}
-
-function formatUpdatedAt(value: string) {
-  return dateFormatter.format(new Date(value));
-}
 
 function getPageMessage(searchParams: { error?: string; status?: string }) {
   if (searchParams.error) {
@@ -133,7 +95,7 @@ export default async function BooksPage({ searchParams }: BooksPageProps) {
       description={
         isArchivedView
           ? "Libretti archiviati, esclusi dal flusso quotidiano."
-          : "Dashboard operativa per i libretti KDP interni."
+          : "Cerca, organizza e riprendi i libri accessibili al tuo account."
       }
       actions={
         <Link className="button" href="/libri/nuovo">
@@ -152,25 +114,7 @@ export default async function BooksPage({ searchParams }: BooksPageProps) {
         </p>
       ) : null}
 
-      <div className="toolbar" aria-label="Filtri stato">
-        <Link
-          className={`filter-chip ${!isArchivedView ? "is-active" : ""}`}
-          href="/libri"
-        >
-          Attivi
-        </Link>
-        {BOOK_STATUS_OPTIONS.slice(0, 4).map((status) => (
-          <span className="filter-chip" key={status.value}>
-            {status.label}
-          </span>
-        ))}
-        <Link
-          className={`filter-chip ${isArchivedView ? "is-active" : ""}`}
-          href="/libri?view=archived"
-        >
-          Archiviati
-        </Link>
-      </div>
+      <div className="library-view-tabs" aria-label="Vista libri"><Link className={!isArchivedView ? "is-active" : ""} href="/libri">Libri attivi</Link><Link className={isArchivedView ? "is-active" : ""} href="/libri?view=archived">Archiviati</Link></div>
 
       {booksResult.data === null ? (
         <EmptyState
@@ -203,50 +147,7 @@ export default async function BooksPage({ searchParams }: BooksPageProps) {
           }
         />
       ) : (
-        <div className="grid">
-          {booksResult.data.map((book) => (
-            <article
-              className={`book-card ${
-                isBookArchived(book) ? "book-card-archived" : ""
-              }`}
-              key={book.id}
-            >
-              <div className="book-card-main">
-                <div className="book-card-badges">
-                  <StatusPill status={toBookStatus(book)} />
-                  <BookVisibilityBadge visibility={book.visibility} />
-                </div>
-                <div>
-                  <h2>{book.title}</h2>
-                  <p className="book-subtitle">
-                    {book.subtitle || "Senza sottotitolo"}
-                  </p>
-                </div>
-                <div className="meta-row">
-                  <span>{book.author_name}</span>
-                  <span>{book.language.toUpperCase()}</span>
-                  <span>{formatAiUsage(book.ai_usage_type)}</span>
-                  <span>
-                    {isBookArchived(book) && book.archived_at
-                      ? `Archiviato ${formatUpdatedAt(book.archived_at)}`
-                      : `Modificato ${formatUpdatedAt(book.updated_at)}`}
-                  </span>
-                </div>
-              </div>
-
-              <div className="card-actions">
-                <Link className="secondary-button" href={`/libri/${book.id}`}>
-                  Apri
-                </Link>
-                {isBookArchived(book) ? (
-                  <RestoreBookForm bookId={book.id} />
-                ) : (
-                  <ArchiveBookForm bookId={book.id} title={book.title} />
-                )}
-              </div>
-            </article>
-          ))}
-        </div>
+        <BookLibrary archived={isArchivedView} books={booksResult.data} />
       )}
     </AppShell>
   );

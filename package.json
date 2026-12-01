@@ -10,9 +10,12 @@
     "kdp:editorial-validate": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/validate-editorial-draft.ts",
     "kdp:editorial-v2-simulate": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/simulate-editorial-text-v2.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/lib/kdp/importer/__tests__/parser-v0.test.ts src/lib/kdp/importer/__tests__/draft-text-file.test.ts src/lib/kdp/__tests__/book-visibility.test.ts src/lib/kdp/__tests__/storage-cleanup.test.ts src/lib/kdp/__tests__/editorial-hierarchy.test.ts src/lib/kdp/__tests__/editorial-text-editor.test.ts src/lib/kdp/__tests__/editorial-text-actions.test.mjs src/lib/kdp/__tests__/editorial-text-v2.test.ts src/lib/kdp/__tests__/editorial-text-v2-rpc.test.mjs src/lib/kdp/__tests__/editorial-text-v2-integration.test.mjs src/lib/kdp/__tests__/editorial-images.test.ts src/lib/kdp/__tests__/editorial-image-storage.test.mjs src/lib/kdp/__tests__/editorial-image-recovery.test.mjs src/lib/kdp/__tests__/editorial-rpc.test.mjs scripts/verify-editorial-builder-ui.mjs"
+    "test": "node --test --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/lib/kdp/importer/__tests__/parser-v0.test.ts src/lib/kdp/importer/__tests__/draft-text-file.test.ts src/lib/kdp/__tests__/book-visibility.test.ts src/lib/kdp/__tests__/storage-cleanup.test.ts src/lib/kdp/__tests__/editorial-hierarchy.test.ts src/lib/kdp/__tests__/editorial-text-editor.test.ts src/lib/kdp/__tests__/editorial-text-actions.test.mjs src/lib/kdp/__tests__/editorial-text-v2.test.ts src/lib/kdp/__tests__/editorial-text-v2-rpc.test.mjs src/lib/kdp/__tests__/editorial-text-v2-integration.test.mjs src/lib/kdp/__tests__/editorial-images.test.ts src/lib/kdp/__tests__/editorial-image-storage.test.mjs src/lib/kdp/__tests__/editorial-image-recovery.test.mjs src/lib/kdp/__tests__/editorial-rpc.test.mjs src/lib/kdp/__tests__/print-editions.test.mjs src/lib/kdp/__tests__/publishing-center.test.mjs scripts/verify-editorial-builder-ui.mjs"
   },
   "dependencies": {
+    "@fontsource/cormorant-garamond": "5.2.8",
+    "@fontsource/lora": "5.2.8",
+    "@pdf-lib/fontkit": "1.1.1",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.45.4",
     "@tiptap/core": "3.32.0",
@@ -24,10 +27,13 @@
     "@tiptap/extensions": "3.32.0",
     "@tiptap/pm": "3.32.0",
     "@tiptap/react": "3.32.0",
+    "fflate": "0.8.3",
     "next": "^15.0.0",
     "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "5.4.624",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.8",
@@ -38,5 +44,10 @@
     "eslint": "^9.11.1",
     "eslint-config-next": "^15.0.0",
     "typescript": "^5.6.2"
+  },
+  "overrides": {
+    "postcss": "8.5.34",
+    "nanoid": "3.3.18",
+    "source-map-js": "1.2.2"
   }
 }

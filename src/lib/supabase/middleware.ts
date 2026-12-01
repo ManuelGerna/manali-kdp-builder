@@ -86,7 +86,7 @@ export async function updateSession(request: NextRequest) {
 
   if (user && isLoginRoute) {
     const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = "/libri";
+    redirectUrl.pathname = "/dashboard";
     redirectUrl.search = "";
     return NextResponse.redirect(redirectUrl);
   }

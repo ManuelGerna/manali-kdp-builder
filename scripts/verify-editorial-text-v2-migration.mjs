@@ -6,11 +6,12 @@ const input = process.argv[2]; if (!input) throw new Error('Pass the saved read-
 const baseline = JSON.parse(fs.readFileSync(input, 'utf8'));
 const db = new PGlite();
 try {
-  await db.exec(`create role anon; create role authenticated; create schema auth; create table auth.users(id uuid primary key);
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls; create schema auth; create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
     create function auth.jwt() returns jsonb language sql stable as $$ select jsonb_build_object('sub',auth.uid(),'email','local@example.invalid') $$;
     grant usage on schema auth to authenticated,anon;
     create schema storage; create table storage.objects(id uuid,bucket_id text,name text);
+    create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
     create function storage.foldername(text) returns text[] language sql immutable as $$ select string_to_array($1,'/') $$;`);
   const dir = new URL('../supabase/migrations/', import.meta.url);
   const migrations = ['20261020064131_editorial_text_editor_v2_local.sql', '20261026173537_editorial_images_v2_local.sql'];

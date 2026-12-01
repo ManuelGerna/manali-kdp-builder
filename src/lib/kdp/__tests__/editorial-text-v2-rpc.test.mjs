@@ -9,11 +9,12 @@ import { planEditorialImagePlacement } from '../editorial-image-placement.ts';
 const db = new PGlite();
 const fixture = ariesFixture(), sectionId = fixture.sections[1].id;
 before(async () => {
-  await db.exec(`create role anon; create role authenticated; create schema auth; create table auth.users(id uuid primary key);
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls; create schema auth; create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
     create function auth.jwt() returns jsonb language sql stable as $$ select jsonb_build_object('sub',auth.uid(),'email','local@example.invalid') $$;
     grant usage on schema auth to authenticated,anon;
     create schema storage; create table storage.objects(id uuid,bucket_id text,name text);
+    create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
     create function storage.foldername(text) returns text[] language sql immutable as $$ select string_to_array($1,'/') $$;`);
   const dir = new URL('../../../../supabase/migrations/', import.meta.url);
   for (const name of fs.readdirSync(dir).filter(n => n.endsWith('.sql')).sort()) {

@@ -26,6 +26,7 @@ type GenerateTechnicalPdfInput = {
   sections: KdpSection[];
   settings: KdpBookSettings;
   supabase?: KdpSupabaseClient;
+  includeEditorialImages?: boolean;
   technicalNotice?: TechnicalPdfNotice;
 };
 
@@ -280,10 +281,12 @@ async function getImageBytes(blob: Blob) {
 async function preparePdfImageReferences({
   assets,
   blocks,
+  includeEditorialImages,
   supabase,
 }: {
   assets: KdpAsset[];
   blocks: KdpSectionBlock[];
+  includeEditorialImages?: boolean;
   supabase?: KdpSupabaseClient;
 }): Promise<PdfImageReferenceMap> {
   const references: PdfImageReferenceMap = new Map();
@@ -295,7 +298,8 @@ async function preparePdfImageReferences({
   const assetById = new Map(assets.map((asset) => [asset.id, asset]));
   const imageBlocks = blocks.filter(
     (block) =>
-      block.block_type === "image_prompt" &&
+      (block.block_type === "image_prompt" ||
+        (includeEditorialImages && block.block_type === "image")) &&
       block.print_visibility === "print" &&
       block.asset_id,
   );
@@ -922,7 +926,7 @@ async function drawBlock(
     return;
   }
 
-  if (block.isImagePlaceholder) {
+  if (block.isImagePlaceholder || imageReferences.has(block.id)) {
     const imageReference = imageReferences.get(block.id);
 
     if (imageReference?.status === "ready") {
@@ -1368,6 +1372,7 @@ export async function generateTechnicalKdpPdf(input: GenerateTechnicalPdfInput) 
   const imageReferences = await preparePdfImageReferences({
     assets,
     blocks,
+    includeEditorialImages: input.includeEditorialImages,
     supabase: input.supabase,
   });
   const firstPass = await renderTechnicalPdfDocument({

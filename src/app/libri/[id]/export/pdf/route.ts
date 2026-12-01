@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { listAssets } from "@/lib/kdp/assets";
 import { getBookDetail } from "@/lib/kdp/books";
+import { getBookContentMode } from "@/lib/kdp/editorial-book-mode";
 import {
   generateTechnicalKdpPdf,
   getTechnicalPdfFileName,
@@ -147,6 +148,7 @@ export async function GET(_request: Request, { params }: PdfExportRouteProps) {
   }
 
   try {
+    const editorial = isTechnicalMode && await getBookContentMode(supabase, book.id).catch(() => null) === "editorial";
     const pdfBytes = await generateTechnicalKdpPdf({
       assets: assetsResult.data,
       blocks: blocksResult.data,
@@ -154,6 +156,7 @@ export async function GET(_request: Request, { params }: PdfExportRouteProps) {
       sections,
       settings,
       supabase,
+      includeEditorialImages: editorial,
       technicalNotice:
         isTechnicalMode && readiness.status !== "ready"
           ? {

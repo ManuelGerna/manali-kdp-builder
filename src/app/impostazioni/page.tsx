@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
 import { Card } from "@/components/ui/card";
 import { FieldRow } from "@/components/ui/field-row";
@@ -10,6 +11,10 @@ export default function SettingsPage() {
       description="Preferenze base del progetto. Le impostazioni operative dei singoli libretti si modificano dentro ogni libretto."
     >
       <div className="grid two">
+        <Card title="OpenAI e consumo">
+          <p className="page-copy">Stato della connessione, budget mensile interno e cronologia delle analisi.</p>
+          <Link className="secondary-button" href="/impostazioni/openai">Apri impostazioni OpenAI</Link>
+        </Card>
         <Card title="App">
           <ul className="panel-list">
             <FieldRow label="Brand interno" value="KDP Builder" />

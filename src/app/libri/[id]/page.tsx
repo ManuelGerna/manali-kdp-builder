@@ -11,6 +11,7 @@ import {
   RestoreBookForm,
 } from "@/app/libri/book-archive-actions";
 import { listAssets } from "@/lib/kdp/assets";
+import { getBookContentMode } from "@/lib/kdp/editorial-book-mode";
 import { getImportedPagesReadModel } from "@/lib/kdp/imported-pages";
 import { formatInternalOwner } from "@/lib/kdp/ownership";
 import {
@@ -215,9 +216,10 @@ export default async function BookDetailPage({ params }: BookDetailPageProps) {
 
   const { book, settings, sections } = detailResult.data;
   const archived = isBookArchived(book);
-  const [blocksResult, assetsResult] = await Promise.all([
+  const [blocksResult, assetsResult, contentMode] = await Promise.all([
     listSectionBlocks(supabase, book.id),
     listAssets(supabase, book.id),
+    getBookContentMode(supabase, book.id).catch(() => null),
   ]);
   const importedPagesResult = await getImportedPagesReadModel(supabase, {
     bookId: book.id,
@@ -249,6 +251,9 @@ export default async function BookDetailPage({ params }: BookDetailPageProps) {
   }
 
   const pdfExportGate = getPdfExportGateCopy(exportReadiness);
+  const hasImages = (assetsResult.data ?? []).some(
+    (asset) => asset.asset_type === "image" && asset.status !== "rejected",
+  );
 
   return (
     <AppShell
@@ -289,6 +294,40 @@ export default async function BookDetailPage({ params }: BookDetailPageProps) {
           ripristinato dalla vista Archiviati.
         </p>
       ) : null}
+
+      <section className="book-overview-hero" aria-label="Riepilogo libro">
+        <div className="book-cover-placeholder" aria-hidden="true">
+          <span>{book.title.slice(0, 1).toUpperCase()}</span>
+          <small>COPERTINA</small>
+        </div>
+        <div>
+          <p className="eyebrow">Panoramica editoriale</p>
+          <h2>{book.title}</h2>
+          <p>{book.subtitle || "Senza sottotitolo"}</p>
+          <div className="book-card-badges">
+            <StatusPill status={toBookStatus(book)} />
+            <BookVisibilityBadge visibility={book.visibility} />
+          </div>
+        </div>
+        <div className="book-overview-actions">
+          {contentMode === "editorial" ? <Link className="button" href={`/libri/${book.id}/stampa`}>Stampa definitiva</Link> : null}
+          <Link className="button" href={`/libri/${book.id}/contenuti`}>Apri contenuti</Link>
+          <Link className="secondary-button" href={`/libri/${book.id}/kdp`}>Dati KDP</Link>
+        </div>
+      </section>
+
+      <section className="publishing-path" aria-labelledby="publishing-path-title">
+        <div><p className="eyebrow">Percorso di pubblicazione</p><h2 id="publishing-path-title">Stato verificabile</h2></div>
+        <ol>
+          <li className={sections.length > 0 ? "is-done" : ""}><span>1</span><div><strong>Manoscritto</strong><small>{sections.length > 0 ? `${sections.length} sezioni disponibili` : "Da completare"}</small></div></li>
+          <li><span>2</span><div><strong>Revisione editoriale</strong><small>Da completare</small></div></li>
+          <li className={hasImages ? "is-done" : ""}><span>3</span><div><strong>Immagini e impaginazione</strong><small>{hasImages ? "Asset editoriali disponibili" : "Da completare"}</small></div></li>
+          <li><span>4</span><div><strong>Copertina</strong><small><Link href={`/libri/${book.id}/copertina`}>Verifica copertina</Link></small></div></li>
+          <li><span>5</span><div><strong>SEO e metadati</strong><small><Link href={`/libri/${book.id}/kdp`}>Verifica metadati</Link></small></div></li>
+          <li className={contentMode !== "editorial" && exportReadiness.status === "ready" ? "is-done" : ""}><span>6</span><div><strong>Validazione dei file</strong><small>{contentMode === "editorial" ? <Link href={`/libri/${book.id}/stampa`}>Verifica in Stampa definitiva</Link> : exportReadiness.status === "ready" ? "Verifiche disponibili superate" : "Da completare"}</small></div></li>
+          <li><span>7</span><div><strong>Pubblicazione Amazon</strong><small><Link href={`/libri/${book.id}/pubblicazione`}>Apri centro pubblicazione</Link></small></div></li>
+        </ol>
+      </section>
 
       <div className="grid two">
         <Card>
@@ -477,7 +516,17 @@ export default async function BookDetailPage({ params }: BookDetailPageProps) {
                 </Link>
               </div>
             </li>
-            <li className={`workflow-item workflow-item-${exportReadiness.status}`}>
+              {contentMode === "editorial" ? (
+                <li className="workflow-item">
+                  <span className="workflow-index">6</span>
+                  <div className="workflow-content">
+                    <h3>File di stampa</h3>
+                    <p>PDF interno e copertina con preflight e storico delle versioni.</p>
+                    <Link className="button" href={`/libri/${book.id}/stampa`}>Apri stampa definitiva</Link>
+                    <Link className="secondary-button" href={`/libri/${book.id}/export/pdf?mode=technical`}>PDF tecnico diagnostico</Link>
+                  </div>
+                </li>
+              ) : <li className={`workflow-item workflow-item-${exportReadiness.status}`}>
               <span className="workflow-index">6</span>
               <div className="workflow-content">
                 <h3>Export PDF</h3>
@@ -517,7 +566,7 @@ export default async function BookDetailPage({ params }: BookDetailPageProps) {
                   {pdfExportGate.note}
                 </p>
               </div>
-            </li>
+              </li>}
           </ol>
         </Card>
       </div>

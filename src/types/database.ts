@@ -6,9 +6,29 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
+type PublishingTable<Row, Insert> = { Row: Row; Insert: Insert; Update: Partial<Row>; Relationships: [] };
+type MetadataRow = { book_id: string; revision: number; document: Json; updated_at: string };
+type MetadataVersionRow = { book_id: string; revision: number; document: Json; created_at: string };
+type PublicationRow = {
+  id: string; book_id: string; revision: number; metadata_revision: number | null; print_edition_id: string | null;
+  format: string; marketplace: string; edition_label: string; isbn: string; asin: string; list_price: number | null;
+  currency: string; submitted_on: string | null; published_on: string | null; amazon_url: string; status: string;
+  checklist: Json; created_at: string; updated_at: string;
+};
+type PublishingRunRow = {
+  id: string; book_id: string | null; user_id: string; kind: string; status: string; cache_key: string;
+  manuscript_key: string | null; market_key: string | null; content_hash: string | null; context: Json;
+  manuscript: Json; market: Json; result: Json; calls: Json; error_code: string | null; reserved_micros: number;
+  spent_micros: number | null; started_at: string; finished_at: string | null; lease_until: string;
+};
+
 export type Database = {
   public: {
     Tables: {
+      kdp_publishing_metadata: PublishingTable<MetadataRow, Pick<MetadataRow, "book_id" | "document"> & Partial<MetadataRow>>;
+      kdp_publishing_versions: PublishingTable<MetadataVersionRow, MetadataVersionRow>;
+      kdp_publications: PublishingTable<PublicationRow, Pick<PublicationRow, "book_id" | "marketplace" | "currency"> & Partial<PublicationRow>>;
+      kdp_ai_runs: PublishingTable<PublishingRunRow, Pick<PublishingRunRow, "user_id" | "kind" | "cache_key" | "reserved_micros"> & Partial<PublishingRunRow>>;
       kdp_books: {
         Row: {
           id: string;
@@ -95,6 +115,7 @@ export type Database = {
           margin_inner: number;
           margin_outer: number;
           page_numbering: boolean;
+          print_options: Json;
           header_enabled: boolean;
           footer_enabled: boolean;
           created_at: string;
@@ -116,6 +137,7 @@ export type Database = {
           margin_inner?: number;
           margin_outer?: number;
           page_numbering?: boolean;
+          print_options?: Json;
           header_enabled?: boolean;
           footer_enabled?: boolean;
           created_at?: string;
@@ -137,6 +159,7 @@ export type Database = {
           margin_inner?: number;
           margin_outer?: number;
           page_numbering?: boolean;
+          print_options?: Json;
           header_enabled?: boolean;
           footer_enabled?: boolean;
           created_at?: string;
@@ -369,6 +392,7 @@ export type Database = {
       };
       kdp_exports: {
         Row: {
+          print_created_by: string | null;
           id: string;
           book_id: string;
           export_type: string;
@@ -380,6 +404,7 @@ export type Database = {
           created_at: string;
         };
         Insert: {
+          print_created_by?: string | null;
           id?: string;
           book_id: string;
           export_type: string;
@@ -391,6 +416,7 @@ export type Database = {
           created_at?: string;
         };
         Update: {
+          print_created_by?: string | null;
           id?: string;
           book_id?: string;
           export_type?: string;
@@ -552,6 +578,9 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      kdp_ai_reserve: { Args: { p_actor: string; p_book: string | null; p_kind: string; p_key: string; p_reserved: number; p_budget: number; p_context: Json }; Returns: string };
+      kdp_ai_month: { Args: Record<PropertyKey, never>; Returns: Json };
+      kdp_print_snapshot: { Args: { p_book_id: string }; Returns: Json };
       collect_editorial_image_uploads_v1: {
         Args: { p_book_id: string };
         Returns: number;

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getBookContentMode } from "@/lib/kdp/editorial-book-mode";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { Card } from "@/components/ui/card";
@@ -226,7 +227,11 @@ export default async function BookValidationPage({
     settings,
   });
   const exportReadiness = getExportReadiness(report);
-  const pdfExportAction = getPdfExportAction(book.id, exportReadiness.status);
+  const editorial = await getBookContentMode(supabase, book.id).catch(() => null) === "editorial";
+  const pdfExportAction = editorial ? {
+    ...getPdfExportAction(book.id, "blocked"),
+    statusLabel: "PDF tecnico diagnostico",
+  } : getPdfExportAction(book.id, exportReadiness.status);
 
   return (
     <AppShell
@@ -235,6 +240,7 @@ export default async function BookValidationPage({
       description="Controlli semplici per capire se il libretto e' pronto per il futuro PDF KDP."
       actions={
         <>
+          {editorial ? <Link className="button" href={`/libri/${book.id}/stampa`}>Preflight e file definitivi</Link> : null}
           <Link
             className="secondary-button"
             href={`/libri/${book.id}/anteprima`}

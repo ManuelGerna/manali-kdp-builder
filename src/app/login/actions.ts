@@ -26,7 +26,7 @@ export async function signIn(formData: FormData) {
     redirect("/login?error=invalid_credentials");
   }
 
-  redirect("/libri");
+  redirect("/dashboard");
 }
 
 export async function signOut() {

@@ -1,6 +1,6 @@
-import Link from "next/link";
-import { LogoutButton } from "@/components/auth/logout-button";
+import { AppSidebar } from "@/components/app-sidebar";
 import { PageHeader } from "@/components/ui/page-header";
+import { WorkspaceNavigation } from "@/components/workspace-navigation";
 
 type AppShellProps = {
   children: React.ReactNode;
@@ -19,28 +19,7 @@ export function AppShell({
 }: AppShellProps) {
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div className="topbar-inner">
-          <Link className="brand-lockup" href="/libri" aria-label="KDP Builder">
-            <span className="brand-mark">KB</span>
-            <span className="brand-text">
-              <span className="brand-name">KDP Builder</span>
-              <span className="brand-domain">Manali Corporate</span>
-            </span>
-          </Link>
-
-          <nav className="top-nav" aria-label="Navigazione principale">
-            <Link className="nav-link" href="/libri">
-              Libri
-            </Link>
-            <Link className="nav-link" href="/impostazioni">
-              Impostazioni
-            </Link>
-            <LogoutButton />
-          </nav>
-        </div>
-      </header>
-
+      <AppSidebar />
       <main className="shell-main">
         <PageHeader
           actions={actions}
@@ -48,7 +27,7 @@ export function AppShell({
           eyebrow={eyebrow}
           title={title}
         />
-
+        <WorkspaceNavigation />
         {children}
       </main>
     </div>

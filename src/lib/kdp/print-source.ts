@@ -1,0 +1,157 @@
+import type { KdpAsset } from "@/lib/kdp/assets";
+import type { KdpBook, KdpBookSettings, KdpSection } from "@/lib/kdp/books";
+import { editorialImageStyle } from "@/lib/kdp/editorial-images";
+import { EDITORIAL_MAP_KEY, bootstrapEditorialMaps, buildEditorialBlockHierarchy, orderEditorialBlocks } from "@/lib/kdp/editorial-hierarchy";
+import { EDITORIAL_TEXT_V2_KEY, literalParagraph, readEditorialSectionText } from "@/lib/kdp/editorial-text-v2";
+import type { EditorialTextGroupRead, LiteralInline } from "@/lib/kdp/editorial-text-v2";
+import type { KdpSectionBlock } from "@/lib/kdp/section-blocks";
+import type { Json } from "@/types/database";
+
+export type PrintOptions = { preset: "classic" | "ornamental" | "essential"; ornaments: boolean; tocLevel: 0 | 1 | 2 };
+export type PrintSnapshot = {
+  book: KdpBook;
+  settings: KdpBookSettings & { print_options?: Json };
+  sections: KdpSection[];
+  blocks: KdpSectionBlock[];
+  assets: KdpAsset[];
+  importProject?: Parameters<typeof bootstrapEditorialMaps>[2] | null;
+};
+
+export type PrintItem =
+  | { kind: "heading"; id: string; level: 1 | 2; text: string; toc: boolean }
+  | { kind: "text"; content: LiteralInline[] }
+  | { kind: "break"; blank?: boolean }
+  | { kind: "image"; id: string; assetId: string | null; fraction: number; align: string; fullPage: boolean };
+
+export function printOptions(value: unknown): PrintOptions {
+  const options = value as Partial<PrintOptions> | null;
+  const preset = options?.preset;
+  return {
+    preset: preset === "ornamental" || preset === "essential" ? preset : "classic",
+    ornaments: options?.ornaments ?? true,
+    tocLevel: options?.tocLevel === 0 || options?.tocLevel === 1 ? options.tocLevel : 2,
+  };
+}
+
+export function buildPrintSource(snapshot: PrintSnapshot) {
+  const sections = [...snapshot.sections].sort((a, b) => a.sort_order - b.sort_order ||
+    a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+  const rowsBySection = new Map<string, KdpSectionBlock[]>();
+  for (const block of snapshot.blocks) {
+    const rows = rowsBySection.get(block.section_id) ?? [];
+    rows.push(block);
+    rowsBySection.set(block.section_id, rows);
+  }
+  const importedSections = sections.filter(section => {
+    const metadata = section.settings as Record<string, unknown> | null;
+    return section.section_status !== "archived" && metadata?.editorialImporter && !(EDITORIAL_MAP_KEY in metadata);
+  });
+  if (importedSections.length && !snapshot.importProject?.sections) {
+    throw new Error("Struttura originale delle sottosezioni non verificabile. Apri Contenuti per verificare il manoscritto.");
+  }
+  // On untouched V1 imports validate the original structure in memory. No maps are persisted here.
+  const importedMaps = snapshot.importProject ? bootstrapEditorialMaps(importedSections, snapshot.blocks, snapshot.importProject) : null;
+  const items: PrintItem[] = [];
+  const front: PrintItem[] = [];
+  const printableAssets = new Set(snapshot.assets.filter(asset => ["uploaded", "approved"].includes(asset.status)).map(asset => asset.id));
+  let output = items;
+  const paragraph = (value: string | null, bold = false) => {
+    if (value !== null && value !== "") {
+      output.push({ kind: "text", content: literalParagraph(value, null, bold ? "title" : "body").content ?? [] });
+    }
+  };
+  const heading = (id: string, text: string | null, level: 1 | 2, toc: boolean) => {
+    if (text) output.push({ kind: "heading", id, level, text, toc });
+  };
+  function appendBlock(block: KdpSectionBlock) {
+    if (block.print_visibility !== "print") return;
+    switch (block.block_type) {
+      case "internal_note": return;
+      case "image_prompt":
+        if (!block.asset_id || !printableAssets.has(block.asset_id)) return;
+        // Some older editorial rows link a finished illustration from a prompt.
+        appendBlock({ ...block, block_type: "image" });
+        return;
+      case "page_break": output.push({ kind: "break" }); return;
+      case "image": {
+        const style = editorialImageStyle(block.editor_notes);
+        const fraction = block.layout_preset === "crystal_profile" || style.size === "small" ? 0.42 :
+          block.layout_preset === "journal" || style.size === "medium" ? 0.7 : 1;
+        output.push({
+          kind: "image", id: block.id, assetId: block.asset_id, fraction, align: style.align,
+          fullPage: block.layout_preset === "title_page",
+        });
+        return;
+      }
+      case "heading":
+        heading(block.id, block.title ?? block.body, 2, false);
+        if (block.title !== null) paragraph(block.body);
+        return;
+      default:
+        paragraph(block.title, true);
+        paragraph(block.body);
+    }
+  }
+  function appendGroup(group: EditorialTextGroupRead, fallbackBody: string | null, rows: KdpSectionBlock[]) {
+    if (group.format === "v1") {
+      paragraph(fallbackBody);
+      rows.forEach(appendBlock);
+      return;
+    }
+    const source = new Map(rows.map(row => [row.id, row]));
+    for (const node of group.group.nodes) {
+      if (node.kind === "block") {
+        const row = source.get(node.id);
+        if (!row) throw new Error("Blocco editoriale V2 mancante.");
+        appendBlock(row);
+      } else {
+        for (const p of node.doc.content) {
+          const row = p.attrs.sourceId ? source.get(p.attrs.sourceId) : undefined;
+          if (p.attrs.visibility === "print" && (!row || row.print_visibility === "print")) {
+            output.push({ kind: "text", content: p.content ?? [] });
+          }
+        }
+      }
+    }
+  }
+  for (const section of sections) {
+    if (section.section_status === "archived") continue;
+    const isFront = !items.length && section.section_type === "title_page";
+    output = isFront ? front : items;
+    const rows = orderEditorialBlocks(rowsBySection.get(section.id) ?? []);
+    if (section.section_type === "blank_page") {
+      output.push({ kind: "break", blank: true });
+      continue;
+    }
+    if (section.page_break_before) output.push({ kind: "break" });
+    heading(section.id, section.title ?? (section.section_type === "introduction" ? "Introduzione" : null), 1, !isFront && section.include_in_toc);
+    paragraph(section.subtitle, true);
+    const originalMap = importedMaps?.get(section.id);
+    const canonicalSection = originalMap
+      ? { ...section, settings: { ...section.settings as object, [EDITORIAL_MAP_KEY]: originalMap } as Json }
+      : section;
+    const metadata = canonicalSection.settings as Record<string, unknown> | null;
+    if (metadata && (EDITORIAL_MAP_KEY in metadata || EDITORIAL_TEXT_V2_KEY in metadata)) {
+      const read = readEditorialSectionText(canonicalSection, rows);
+      appendGroup(read.opening, section.body, read.opening.group.source.blocks);
+      for (const { marker, text, blocks } of read.subsections) {
+        if (marker.print_visibility === "print") {
+          heading(marker.id, marker.title ?? (text.format === "v1" ? marker.body : null), 2, section.include_in_toc);
+        }
+        appendGroup(text, marker.print_visibility === "print" && marker.title !== null ? marker.body : null, blocks);
+      }
+    } else {
+      paragraph(section.body);
+      const hierarchy = buildEditorialBlockHierarchy(rows);
+      hierarchy.openingBlocks.forEach(appendBlock);
+      for (const { marker, blocks } of hierarchy.subsections) {
+        if (marker.print_visibility === "print") {
+          heading(marker.id, marker.title ?? marker.body, 2, section.include_in_toc);
+          if (marker.title !== null) paragraph(marker.body);
+        }
+        blocks.forEach(appendBlock);
+      }
+    }
+  }
+  return { front, items };
+}
