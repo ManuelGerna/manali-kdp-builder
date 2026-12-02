@@ -6,570 +6,174 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { FieldRow } from "@/components/ui/field-row";
 import { StatusPill } from "@/components/ui/status-pill";
-import {
-  ArchiveBookForm,
-  RestoreBookForm,
-} from "@/app/libri/book-archive-actions";
+import { ArchiveBookForm, RestoreBookForm } from "@/app/libri/book-archive-actions";
 import { listAssets } from "@/lib/kdp/assets";
+import { getBookDetail, isBookArchived } from "@/lib/kdp/books";
+import { BOOK_STATUSES, type BookStatus } from "@/lib/kdp/constants";
 import { getBookContentMode } from "@/lib/kdp/editorial-book-mode";
 import { getImportedPagesReadModel } from "@/lib/kdp/imported-pages";
-import { formatInternalOwner } from "@/lib/kdp/ownership";
-import {
-  AI_USAGE_LABELS,
-  BOOK_TYPE_OPTIONS,
-  BOOK_STATUSES,
-  INTERIOR_TYPE_LABELS,
-  PAPER_TYPE_LABELS,
-  SECTION_TYPE_LABELS,
-  TRIM_SIZE_LABELS,
-  type AiUsageType,
-  type BookStatus,
-  type InteriorType,
-  type PaperType,
-  type SectionType,
-  type TrimSize,
-} from "@/lib/kdp/constants";
-import { getBookDetail, isBookArchived, type KdpBook } from "@/lib/kdp/books";
+import { printSpecs } from "@/lib/kdp/print-specs";
+import { missingMetadata } from "@/lib/kdp/publishing-fields";
+import { publishingGaps, readPublishingEditions, readPublishingMetadata } from "@/lib/kdp/publishing-repository";
 import { listSectionBlocks } from "@/lib/kdp/section-blocks";
-import {
-  buildPreExportValidation,
-  getExportReadiness,
-  type ExportReadiness,
-} from "@/lib/kdp/validation";
-import {
-  createClient,
-  hasSupabaseServerConfig,
-} from "@/lib/supabase/server";
+import { buildPreExportValidation } from "@/lib/kdp/validation";
+import { createClient, hasSupabaseServerConfig } from "@/lib/supabase/server";
 
-type BookDetailPageProps = {
-  params: Promise<{
-    id: string;
-  }>;
-};
+type StepState = "done" | "pending" | "blocked";
+type Step = { title: string; href: string; state: StepState; detail: string };
+const stateLabels = { done: "Completato", pending: "Da completare", blocked: "Bloccato" };
+const stateIcons = { done: "✓", pending: "○", blocked: "!" };
 
-function toBookStatus(book: KdpBook): BookStatus {
-  if (isBookArchived(book)) {
-    return "archived";
-  }
-
-  const status = book.status;
-
-  return BOOK_STATUSES.includes(status as BookStatus)
-    ? (status as BookStatus)
-    : "draft";
-}
-
-function formatAiUsage(aiUsageType: string) {
-  return AI_USAGE_LABELS[aiUsageType as AiUsageType] ?? aiUsageType;
-}
-
-function formatBookType(bookType: string) {
-  const option = BOOK_TYPE_OPTIONS.find((item) => item.value === bookType);
-
-  if (option) {
-    return option.label;
-  }
-
-  if (bookType === "generic_kdp_book") {
-    return "Generic KDP book";
-  }
-
-  return bookType.replaceAll("_", " ");
-}
-
-function formatBoolean(value: boolean) {
-  return value ? "Si" : "No";
-}
-
-function formatTrimSize(trimSize: string) {
-  return TRIM_SIZE_LABELS[trimSize as TrimSize] ?? trimSize;
-}
-
-function formatInteriorType(interiorType: string) {
-  return (
-    INTERIOR_TYPE_LABELS[interiorType as InteriorType] ??
-    interiorType.replaceAll("_", " ")
-  );
-}
-
-function formatPaperType(paperType: string) {
-  return PAPER_TYPE_LABELS[paperType as PaperType] ?? paperType;
-}
-
-function formatSectionType(sectionType: string) {
-  return (
-    SECTION_TYPE_LABELS[sectionType as SectionType] ??
-    sectionType.replaceAll("_", " ")
-  );
-}
-
-function getPdfExportGateCopy(readiness: ExportReadiness) {
-  if (readiness.status === "blocked") {
-    return {
-      buttonLabel: "Scarica PDF tecnico di prova",
-      description:
-        "Bloccato per KDP. Risolvi gli elementi da sistemare nella validazione.",
-      hrefSuffix: "export/pdf?mode=technical",
-      note:
-        "Disponibile solo come test interno. Non caricare questo PDF su Amazon KDP.",
-      statusClass: "failed",
-      statusLabel: "Export PDF finale bloccato",
-    };
-  }
-
-  if (readiness.status === "available_with_warnings") {
-    return {
-      buttonLabel: "Scarica PDF tecnico",
-      description: readiness.description,
-      hrefSuffix: "export/pdf?mode=technical",
-      note: "Controlla le attenzioni prima di caricare su KDP.",
-      statusClass: "warning",
-      statusLabel: "Export PDF quasi pronto",
-    };
-  }
-
-  return {
-    buttonLabel: "Scarica PDF tecnico",
-    description: readiness.description,
-    hrefSuffix: "export/pdf",
-    note: "Il libretto e' pronto per il prossimo step PDF.",
-    statusClass: "passed",
-    statusLabel: "Export PDF pronto",
-  };
-}
-
-export default async function BookDetailPage({ params }: BookDetailPageProps) {
+export default async function BookDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const client = hasSupabaseServerConfig() ? await createClient().catch(() => null) : null;
+  if (!client) return <AppShell title="Libretto"><EmptyState title="Supabase non disponibile" description="Impossibile leggere il libro." /></AppShell>;
 
-  if (!hasSupabaseServerConfig()) {
-    return (
-      <AppShell
-        title="Libretto"
-        eyebrow="Dettaglio libro"
-        description="Supabase non configurato."
-        actions={
-          <Link className="secondary-button" href="/libri">
-            Torna ai libri
-          </Link>
-        }
-      >
-        <EmptyState
-          title="Supabase non configurato"
-          description="Configura le variabili dedicate a KDP Builder per leggere il dettaglio reale."
-        />
-      </AppShell>
-    );
-  }
+  const { data: { user } } = await client.auth.getUser();
+  if (!user) redirect("/login");
 
-  const supabase = await createClient().catch(() => null);
+  const result = await getBookDetail(client, id);
+  if (!result.data) return <AppShell title={result.notFound ? "Libretto non trovato" : "Errore"}>
+    <EmptyState title="Dettaglio non disponibile" description={result.error} />
+    <Link href="/libri">Torna ai libri</Link>
+  </AppShell>;
 
-  if (!supabase) {
-    return (
-      <AppShell
-        title="Libretto"
-        eyebrow="Dettaglio libro"
-        description="Supabase non disponibile."
-        actions={
-          <Link className="secondary-button" href="/libri">
-            Torna ai libri
-          </Link>
-        }
-      >
-        <EmptyState
-          title="Supabase non disponibile"
-          description="Non riesco a inizializzare il collegamento al database."
-        />
-      </AppShell>
-    );
-  }
-
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-
-  if (userError || !user) {
-    redirect("/login");
-  }
-
-  const detailResult = await getBookDetail(supabase, id);
-
-  if (detailResult.data === null) {
-    return (
-      <AppShell
-        title={detailResult.notFound ? "Libretto non trovato" : "Errore"}
-        eyebrow="Dettaglio libro"
-        description={detailResult.error}
-        actions={
-          <Link className="secondary-button" href="/libri">
-            Torna ai libri
-          </Link>
-        }
-      >
-        <EmptyState
-          title={detailResult.notFound ? "Libretto non trovato" : "Errore"}
-          description={detailResult.error}
-        />
-      </AppShell>
-    );
-  }
-
-  const { book, settings, sections } = detailResult.data;
+  const { book, sections, settings } = result.data;
   const archived = isBookArchived(book);
-  const [blocksResult, assetsResult, contentMode] = await Promise.all([
-    listSectionBlocks(supabase, book.id),
-    listAssets(supabase, book.id),
-    getBookContentMode(supabase, book.id).catch(() => null),
+  const base = `/libri/${id}`;
+  const status = archived ? "archived" : BOOK_STATUSES.includes(book.status as BookStatus) ? book.status as BookStatus : "draft";
+  const [blocks, assets, mode, imported, commercial] = await Promise.all([
+    listSectionBlocks(client, id),
+    listAssets(client, id),
+    getBookContentMode(client, id).catch(() => null),
+    getImportedPagesReadModel(client, { bookId: id, sections }),
+    readPublishingMetadata(client, book).catch(() => null),
   ]);
-  const importedPagesResult = await getImportedPagesReadModel(supabase, {
-    bookId: book.id,
-    sections,
-  });
-  const importedPagesSummary = importedPagesResult.data?.summary ?? null;
-  const showImportedPagesCard =
-    book.book_type === "generic_kdp_book" ||
-    Boolean(importedPagesSummary?.pageCount);
-  let exportReadiness: ExportReadiness;
-
-  if (blocksResult.data === null || assetsResult.data === null) {
-    exportReadiness = {
-      description:
-        "Non riesco a verificare lo stato export. Apri la validazione prima di procedere.",
-      label: "Bloccato",
-      status: "blocked",
-    };
-  } else {
-    exportReadiness = getExportReadiness(
-      buildPreExportValidation({
-        assets: assetsResult.data,
-        blocks: blocksResult.data,
-        book,
-        sections,
-        settings,
-      }),
-    );
+  const editorial = mode === "editorial";
+  const report = blocks.data && assets.data ? buildPreExportValidation({ book, sections, settings, blocks: blocks.data, assets: assets.data }) : null;
+  const printing = editorial && !archived ? await readPublishingEditions(client, id).catch(() => null) : null;
+  const current = printing?.editions.find(edition => edition.current);
+  const packageEdition = printing?.editions.find(edition => edition.complete);
+  const printErrors = (packageEdition ?? current)?.checks.filter(check => check.state === "failed") ?? [];
+  const printWarnings = (packageEdition ?? current)?.checks.filter(check => check.state === "warning") ?? [];
+  const contentChecks = report?.checks.filter(check => ["contenuti", "immagini"].includes(check.category)) ?? [];
+  const contentFailure = contentChecks.find(check => check.status === "failed");
+  const contentAttention = contentChecks.find(check => check.status === "warning");
+  const formatFailure = report?.checks.find(check => check.category === "impostazioni_kdp" && check.status === "failed");
+  let formatError = formatFailure?.description ?? (settings ? "" : "Impostazioni KDP mancanti.");
+  if (editorial && settings && !formatError) {
+    try {
+      printSpecs(settings);
+      if (settings.body_font !== "Lora" || settings.heading_font !== "Cormorant Garamond") {
+        formatError = "Seleziona Lora per il corpo e Cormorant Garamond per i titoli.";
+      }
+    } catch (error) {
+      formatError = (error as Error).message;
+    }
   }
+  const identityLink = `${base}/impostazioni#dati-libro`;
+  const previewLink = `${base}/${editorial ? "stampa#anteprima-stampa" : "anteprima"}`;
+  const validationLink = `${base}/${editorial
+    ? packageEdition ? "copertina#validazione-stampa"
+      : current && !printErrors.length ? "copertina" : current ? "stampa#validazione-stampa" : "stampa"
+    : "validazione"}`;
+  const commercialGaps = commercial ? missingMetadata(commercial.metadata) : [];
+  if (commercial && packageEdition) {
+    const priceGap = publishingGaps(commercial.metadata, commercial.revision, packageEdition)
+      .find(gap => gap === "Prezzo sotto il minimo stimato KDP");
+    if (priceGap) commercialGaps.push(priceGap);
+  }
+  const identityComplete = Boolean(book.title.trim() && book.author_name.trim());
+  const validationFailure = report?.checks.find(check => check.status === "failed");
+  const zip = packageEdition ? `${base}/stampa/file?version=${packageEdition.id}&file=zip` : null;
 
-  const pdfExportGate = getPdfExportGateCopy(exportReadiness);
-  const hasImages = (assetsResult.data ?? []).some(
-    (asset) => asset.asset_type === "image" && asset.status !== "rejected",
-  );
+  const steps: Step[] = [
+    { title: "Dati del libro", href: identityLink, state: identityComplete ? "done" : "blocked",
+      detail: identityComplete ? "Titolo e autore salvati." : "Compila titolo e autore." },
+    { title: "Contenuti e immagini", href: `${base}/contenuti`, state: !report || contentFailure ? "blocked" : contentAttention ? "pending" : "done",
+      detail: contentFailure?.description ?? contentAttention?.description ?? (report ? "Controlli sui contenuti superati." : "Impossibile leggere contenuti o immagini.") },
+    { title: "Design e impaginazione", href: `${base}/${editorial ? "stampa" : "impostazioni"}`, state: formatError ? "blocked" : "done",
+      detail: formatError || "Impostazioni di impaginazione disponibili." },
+    { title: "Anteprima definitiva", href: previewLink, state: !mode || (editorial && !printing && !archived) ? "blocked" : current ? "done" : "pending",
+      detail: !mode || (editorial && !printing && !archived) ? "Impossibile leggere lo stato dell’anteprima."
+        : current ? "Anteprima del PDF aggiornato disponibile." : editorial ? "Genera e apri il PDF interno." : "Apri l’anteprima del libro." },
+    { title: "Validazione finale", href: validationLink,
+      state: editorial ? (!printing && !archived) || printErrors.length ? "blocked" : packageEdition && !printWarnings.length ? "done" : "pending"
+        : !report || validationFailure ? "blocked" : report.summary.warning ? "pending" : "done",
+      detail: editorial ? printErrors[0]?.detail ?? printWarnings[0]?.detail ?? (!printing && !archived ? "Controlli di stampa non disponibili."
+        : packageEdition ? "Controlli interni del pacchetto superati." : current ? "Aggiungi la copertina per validare il pacchetto." : "Genera il PDF per avviare i controlli.")
+        : validationFailure?.description ?? (report ? report.summary.finalMessage : "Controlli pre-export non disponibili.") },
+    { title: "Dati commerciali KDP", href: `${base}/pubblicazione`, state: !commercial ? "blocked" : commercial.revision && !commercialGaps.length ? "done" : "pending",
+      detail: !commercial ? "Metadati non disponibili." : commercialGaps[0] ?? (commercial.revision ? "Dati commerciali salvati." : "Salva i metadati commerciali.") },
+    { title: "Esportazione", href: zip ?? `${base}/${editorial ? current ? "copertina" : "stampa" : `export/pdf${report && !report.summary.failed && !report.summary.warning ? "" : "?mode=technical"}`}`,
+      state: zip ? "done" : !mode || (!editorial && (!report || validationFailure)) || (editorial && (!printing && !archived || printErrors.length)) ? "blocked" : "pending",
+      detail: zip ? "Scarica il pacchetto di stampa." : !mode ? "Percorso di esportazione non disponibile."
+        : editorial ? printErrors[0]?.detail ?? (printing ? "Genera interno e copertina aggiornati." : "Stato dei file di stampa non disponibile.")
+        : validationFailure?.description ?? "Scarica il PDF tecnico disponibile." },
+  ];
+  const next = archived ? null : steps.find(step => step.state !== "done");
+  const summary = imported.data?.summary;
+  const showImported = book.book_type === "generic_kdp_book" || Boolean(summary?.pageCount);
 
   return (
-    <AppShell
-      title={book.title}
-      eyebrow="Dettaglio libro"
-      description={
-        archived
-          ? "Libretto archiviato, fuori dal flusso quotidiano."
-          : book.subtitle || "Dettaglio reale del libretto KDP."
-      }
-      actions={
-        <>
-          {archived ? (
-            <RestoreBookForm bookId={book.id} />
-          ) : (
-            <>
-              <Link
-                className="secondary-button"
-                href={`/libri/${book.id}/importa`}
-              >
-                Importa bozza
-              </Link>
-              <ArchiveBookForm bookId={book.id} title={book.title} />
-            </>
-          )}
-          <Link
-            className="secondary-button"
-            href={archived ? "/libri?view=archived" : "/libri"}
-          >
-            {archived ? "Torna agli archiviati" : "Torna ai libri"}
-          </Link>
-        </>
-      }
-    >
-      {archived ? (
-        <p className="form-note form-note-warning page-message" role="status">
-          Questo libretto e archiviato. Resta nel database e puo essere
-          ripristinato dalla vista Archiviati.
-        </p>
-      ) : null}
-
-      <section className="book-overview-hero" aria-label="Riepilogo libro">
-        <div className="book-cover-placeholder" aria-hidden="true">
-          <span>{book.title.slice(0, 1).toUpperCase()}</span>
-          <small>COPERTINA</small>
-        </div>
+    <AppShell title={book.title} eyebrow="Panoramica" description={book.subtitle || undefined}>
+      <section className="book-overview-hero" aria-label="Dati del libro">
         <div>
-          <p className="eyebrow">Panoramica editoriale</p>
-          <h2>{book.title}</h2>
-          <p>{book.subtitle || "Senza sottotitolo"}</p>
+          <p>{book.author_name}</p>
           <div className="book-card-badges">
-            <StatusPill status={toBookStatus(book)} />
+            <StatusPill status={status} />
             <BookVisibilityBadge visibility={book.visibility} />
           </div>
         </div>
         <div className="book-overview-actions">
-          {contentMode === "editorial" ? <Link className="button" href={`/libri/${book.id}/stampa`}>Stampa definitiva</Link> : null}
-          <Link className="button" href={`/libri/${book.id}/contenuti`}>Apri contenuti</Link>
-          <Link className="secondary-button" href={`/libri/${book.id}/kdp`}>Dati KDP</Link>
+          {archived ? <RestoreBookForm bookId={id} /> : <Link className="secondary-button" href={identityLink}>Modifica dati del libro</Link>}
         </div>
       </section>
 
-      <section className="publishing-path" aria-labelledby="publishing-path-title">
-        <div><p className="eyebrow">Percorso di pubblicazione</p><h2 id="publishing-path-title">Stato verificabile</h2></div>
-        <ol>
-          <li className={sections.length > 0 ? "is-done" : ""}><span>1</span><div><strong>Manoscritto</strong><small>{sections.length > 0 ? `${sections.length} sezioni disponibili` : "Da completare"}</small></div></li>
-          <li><span>2</span><div><strong>Revisione editoriale</strong><small>Da completare</small></div></li>
-          <li className={hasImages ? "is-done" : ""}><span>3</span><div><strong>Immagini e impaginazione</strong><small>{hasImages ? "Asset editoriali disponibili" : "Da completare"}</small></div></li>
-          <li><span>4</span><div><strong>Copertina</strong><small><Link href={`/libri/${book.id}/copertina`}>Verifica copertina</Link></small></div></li>
-          <li><span>5</span><div><strong>SEO e metadati</strong><small><Link href={`/libri/${book.id}/kdp`}>Verifica metadati</Link></small></div></li>
-          <li className={contentMode !== "editorial" && exportReadiness.status === "ready" ? "is-done" : ""}><span>6</span><div><strong>Validazione dei file</strong><small>{contentMode === "editorial" ? <Link href={`/libri/${book.id}/stampa`}>Verifica in Stampa definitiva</Link> : exportReadiness.status === "ready" ? "Verifiche disponibili superate" : "Da completare"}</small></div></li>
-          <li><span>7</span><div><strong>Pubblicazione Amazon</strong><small><Link href={`/libri/${book.id}/pubblicazione`}>Apri centro pubblicazione</Link></small></div></li>
-        </ol>
-      </section>
-
-      <div className="grid two">
-        <Card>
-          <div className="book-card-badges">
-            <StatusPill status={toBookStatus(book)} />
-            <BookVisibilityBadge visibility={book.visibility} />
-          </div>
-          <h2>Dati principali</h2>
-          <ul className="panel-list">
-            <FieldRow label="Autore" value={book.author_name} />
-            <FieldRow label="Lingua" value={book.language.toUpperCase()} />
-            <FieldRow label="Tipo" value={formatBookType(book.book_type)} />
-            <FieldRow
-              label="Uso AI"
-              value={formatAiUsage(book.ai_usage_type)}
-            />
-            <FieldRow label="Sezioni" value={sections.length} />
-            {archived ? (
-              <FieldRow
-                label="Archiviato da"
-                value={formatInternalOwner(book.archived_by_email)}
-              />
-            ) : null}
-            <FieldRow
-              label="Creato da"
-              value={formatInternalOwner(book.created_by_email)}
-            />
-            <FieldRow
-              label="Ultima modifica"
-              value={formatInternalOwner(book.updated_by_email)}
-            />
-          </ul>
-        </Card>
-
-        <Card title="Formato V1">
-          {settings ? (
-            <ul className="panel-list">
-              <FieldRow
-                label="Trim size"
-                value={formatTrimSize(settings.trim_size)}
-              />
-              <FieldRow label="Bleed" value={formatBoolean(settings.bleed)} />
-              <FieldRow
-                label="Interior"
-                value={formatInteriorType(settings.interior_type)}
-              />
-              <FieldRow
-                label="Paper"
-                value={formatPaperType(settings.paper_type)}
-              />
-              <FieldRow label="Body font" value={settings.body_font} />
-              <FieldRow label="Heading font" value={settings.heading_font} />
-              <FieldRow label="Font size" value={settings.body_font_size} />
-              <FieldRow label="Line height" value={settings.line_height} />
-              <FieldRow
-                label="Margini"
-                value={`${settings.margin_top}/${settings.margin_bottom}/${settings.margin_inner}/${settings.margin_outer}`}
-              />
-            </ul>
-          ) : (
-            <p className="form-note form-note-error">
-              Impostazioni KDP non trovate per questo libretto.
-            </p>
-          )}
-        </Card>
-
-        {showImportedPagesCard ? (
-          <Card title="Pagine importate">
-            <p className="page-copy">
-              {importedPagesSummary
-                ? `${importedPagesSummary.pageCount} pagine generate dalla bozza.`
-                : "Pagine importate non disponibili in questo momento."}
-            </p>
-            <ul className="panel-list">
-              <FieldRow
-                label="Sezioni"
-                value={importedPagesSummary?.sectionCount ?? sections.length}
-              />
-              <FieldRow
-                label="Template"
-                value={importedPagesSummary?.templateCount ?? "n/d"}
-              />
-              <FieldRow
-                label="Senza sezione"
-                value={importedPagesSummary?.unassignedPageCount ?? "n/d"}
-              />
-            </ul>
-            {importedPagesResult.data === null ? (
-              <p className="form-note form-note-warning">
-                {importedPagesResult.error}
-              </p>
-            ) : null}
-            <Link
-              className="button"
-              href={`/libri/${book.id}/pagine-importate`}
-            >
-              Apri pagine importate
-            </Link>
-          </Card>
-        ) : null}
-
-        <Card title="Sezioni">
-          {sections.length === 0 ? (
-            <p className="form-note form-note-warning">
-              Nessuna sezione ancora creata.
-            </p>
-          ) : (
-            <ul className="panel-list">
-              {sections.map((section) => (
-                <FieldRow
-                  key={section.id}
-                  label={`${section.sort_order}. ${formatSectionType(
-                    section.section_type,
-                  )}`}
-                  value={section.title || "Senza titolo"}
-                />
-              ))}
-            </ul>
-          )}
-        </Card>
-
-        <Card title="Flusso guidato">
-          <ol className="workflow-list">
-            <li className="workflow-item">
-              <span className="workflow-index">1</span>
-              <div className="workflow-content">
-                <h3>Impostazioni KDP</h3>
-                <p>Formato, carta, font e margini del libretto.</p>
-                <Link
-                  className="secondary-button"
-                  href={`/libri/${book.id}/impostazioni`}
-                >
-                  Impostazioni KDP
-                </Link>
-              </div>
-            </li>
-            <li className="workflow-item">
-              <span className="workflow-index">2</span>
-              <div className="workflow-content">
-                <h3>Contenuti</h3>
-                <p>Sezioni e testi che finiranno nel futuro PDF.</p>
-                <Link
-                  className="secondary-button"
-                  href={`/libri/${book.id}/contenuti`}
-                >
-                  Contenuti
-                </Link>
-              </div>
-            </li>
-            <li className="workflow-item">
-              <span className="workflow-index">3</span>
-              <div className="workflow-content">
-                <h3>Anteprima libretto</h3>
-                <p>Indice automatico e contenuto ordinato senza note interne.</p>
-                <Link
-                  className="secondary-button"
-                  href={`/libri/${book.id}/anteprima`}
-                >
-                  Anteprima libretto
-                </Link>
-              </div>
-            </li>
-            <li className="workflow-item">
-              <span className="workflow-index">4</span>
-              <div className="workflow-content">
-                <h3>Validazione pre-export</h3>
-                <p>Controlli su contenuti, indice e coerenza prima del PDF.</p>
-                <Link
-                  className="secondary-button"
-                  href={`/libri/${book.id}/validazione`}
-                >
-                  Validazione pre-export
-                </Link>
-              </div>
-            </li>
-            <li className="workflow-item">
-              <span className="workflow-index">5</span>
-              <div className="workflow-content">
-                <h3>Dati KDP copiabili</h3>
-                <p>Campi editoriali e paperback da copiare in Amazon KDP.</p>
-                <Link
-                  className="secondary-button"
-                  href={`/libri/${book.id}/kdp`}
-                >
-                  Dati KDP copiabili
-                </Link>
-              </div>
-            </li>
-              {contentMode === "editorial" ? (
-                <li className="workflow-item">
-                  <span className="workflow-index">6</span>
-                  <div className="workflow-content">
-                    <h3>File di stampa</h3>
-                    <p>PDF interno e copertina con preflight e storico delle versioni.</p>
-                    <Link className="button" href={`/libri/${book.id}/stampa`}>Apri stampa definitiva</Link>
-                    <Link className="secondary-button" href={`/libri/${book.id}/export/pdf?mode=technical`}>PDF tecnico diagnostico</Link>
-                  </div>
-                </li>
-              ) : <li className={`workflow-item workflow-item-${exportReadiness.status}`}>
-              <span className="workflow-index">6</span>
-              <div className="workflow-content">
-                <h3>Export PDF</h3>
-                <span
-                  className={`validation-status validation-status-${pdfExportGate.statusClass}`}
-                >
-                  {pdfExportGate.statusLabel}
-                </span>
-                <p>{pdfExportGate.description}</p>
-                <Link
-                  className={
-                    exportReadiness.status === "ready"
-                      ? "button"
-                      : "secondary-button"
-                  }
-                  href={`/libri/${book.id}/${pdfExportGate.hrefSuffix}`}
-                >
-                  {pdfExportGate.buttonLabel}
-                </Link>
-                <Link
-                  className="secondary-button"
-                  href={`/libri/${book.id}/validazione`}
-                >
-                  {exportReadiness.status === "blocked"
-                    ? "Validazione pre-export"
-                    : "Controlla validazione"}
-                </Link>
-                <p
-                  className={`form-note form-note-${
-                    pdfExportGate.statusClass === "failed"
-                      ? "error"
-                      : pdfExportGate.statusClass === "warning"
-                        ? "warning"
-                        : "success"
-                  }`}
-                >
-                  {pdfExportGate.note}
-                </p>
-              </div>
-              </li>}
+      {archived ? <p className="form-note form-note-warning" role="status">Ripristina il libro per riprendere la preparazione.</p> :
+        <section className="publishing-path" aria-labelledby="publishing-path-title">
+          <h2 id="publishing-path-title">Percorso di pubblicazione</h2>
+          {next && <p className="publishing-next"><strong>Prossima azione</strong> <Link href={next.href}>{next.title}</Link><span>{next.detail}</span></p>}
+          <ol>
+            {steps.map(step => <li className={`is-${step.state}`} key={step.title}>
+              <span aria-hidden="true">{stateIcons[step.state]}</span>
+              <div><Link href={step.href}>{step.title}</Link><small>{stateLabels[step.state]} · {step.detail}</small></div>
+            </li>)}
           </ol>
-        </Card>
-      </div>
+        </section>}
+
+      <details className="panel book-overview-details">
+        <summary>Dati tecnici e operazioni</summary>
+        <div className="grid two">
+          <Card title="Scheda tecnica">
+            <ul className="panel-list">
+              <FieldRow label="Lingua" value={book.language.toUpperCase()} />
+              <FieldRow label="Parti" value={sections.length} />
+              {settings && <>
+                <FieldRow label="Formato" value={settings.trim_size} />
+                <FieldRow label="Carta e interno" value={`${settings.paper_type} · ${settings.interior_type}`} />
+                <FieldRow label="Font" value={`${settings.heading_font} · ${settings.body_font}`} />
+                <FieldRow label="Margini" value={`${settings.margin_top}/${settings.margin_bottom}/${settings.margin_inner}/${settings.margin_outer}`} />
+              </>}
+            </ul>
+            <Link href={`${base}/impostazioni`}>Impostazioni complete</Link>
+          </Card>
+          {showImported && <Card title="Pagine importate">
+            <p>{summary ? `${summary.pageCount} pagine · ${summary.templateCount} template · ${summary.unassignedPageCount} senza sezione` : imported.error ?? "Pagine importate non disponibili."}</p>
+            <Link href={`${base}/pagine-importate`}>Apri pagine importate</Link>
+          </Card>}
+          <div className="card-actions">
+            {!archived && <>
+              <Link className="secondary-button" href={`${base}/importa`}>Importa bozza</Link>
+              <ArchiveBookForm bookId={id} title={book.title} />
+            </>}
+            <Link className="secondary-button" href={`${base}/kdp`}>SEO e metadati</Link>
+            <Link className="secondary-button" href={`${base}/copertina`}>Copertina</Link>
+            <Link className="secondary-button" href={`${base}/export/pdf?mode=technical`}>PDF tecnico diagnostico</Link>
+            <Link className="secondary-button" href={archived ? "/libri?view=archived" : "/libri"}>Torna ai libri</Link>
+          </div>
+        </div>
+      </details>
     </AppShell>
   );
 }

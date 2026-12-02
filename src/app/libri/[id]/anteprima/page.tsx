@@ -122,14 +122,14 @@ export default async function BookPreviewPage({ params }: BookPreviewPageProps) 
     <AppShell
       title="Anteprima libretto"
       eyebrow={book.title}
-      description="Una lettura continua della struttura editoriale, senza dettagli tecnici."
+      description={[book.subtitle, book.author_name].filter(Boolean).join(" · ")}
       actions={
         <>
           <Link className="button" href={`/libri/${book.id}/contenuti`}>
-            Torna al Builder
+            Contenuti
           </Link>
-          <Link className="secondary-button" href={`/libri/${book.id}`}>
-            Torna al libro
+          <Link className="secondary-button" href={`/libri/${book.id}/stampa`}>
+            Anteprima PDF definitiva
           </Link>
         </>
       }

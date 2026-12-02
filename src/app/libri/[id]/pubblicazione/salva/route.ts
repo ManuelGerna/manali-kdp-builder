@@ -17,7 +17,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const raw = await request.text();
     if (raw.length > 48_000) return fail("Richiesta troppo grande.", 413);
     const input = JSON.parse(raw);
-    if (input?.operation === "metadata") return NextResponse.json(await savePublishingMetadata(client, book, input.revision, input.metadata));
+    if (input?.operation === "metadata") return NextResponse.json(await savePublishingMetadata(client, book, input.revision, input.metadata, input.bookUpdatedAt));
     if (input?.operation === "publication") return NextResponse.json(await savePublication(client, book, input));
     return fail("Operazione non riconosciuta.", 422);
   } catch (error) {

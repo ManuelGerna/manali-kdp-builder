@@ -185,7 +185,7 @@ test('Every introductory group in the real Builder uses one unified save with no
   const empty={...sections[0],section_type,body:null};
   const emptyHtml=render(React.createElement(Builder,{sections:[empty],blocksBySection:new Map([[empty.id,[]]])}));
   assert.equal((emptyHtml.match(/>Salva testo</g)||[]).length,1);
-  assert.match(emptyHtml,/\+ Aggiungi immagine/);
+  assert.match(emptyHtml,/\+ Aggiungi fotografia o immagine/);
   assert.match(emptyHtml,/name="changes" value="\[\]"/);
  }
 });

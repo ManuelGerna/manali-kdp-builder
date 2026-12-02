@@ -1,4 +1,4 @@
-import { PDFDict, PDFDocument, PDFName, rgb, type PDFImage } from "pdf-lib";
+import { grayscale, PDFDict, PDFDocument, PDFName, rgb, type PDFImage } from "pdf-lib";
 import sharp from "sharp";
 import type { LiteralInline } from "@/lib/kdp/editorial-text-v2";
 import { buildPrintSource, printOptions, type PrintItem, type PrintSnapshot } from "./print-source";
@@ -52,6 +52,8 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
   }
   const pdf = await PDFDocument.create({ updateMetadata: false });
   pdf.setLanguage(book.language);
+  pdf.setTitle([book.title, book.subtitle].filter(Boolean).join(" · "));
+  pdf.setAuthor(book.author_name);
   const [regular, bold, heading] = await Promise.all([
     embedPrintFamily(pdf, "lora", 400),
     embedPrintFamily(pdf, "lora", 700),
@@ -104,7 +106,7 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
   const style = { classic: [26, 17, 11], ornamental: [31, 19, 19], essential: [22, 15, 8] }[options.preset];
   const ornament = options.ornaments && options.preset !== "essential";
   const makeText = (content: LiteralInline[], number: number, family: FontFamily, strong: FontFamily, step: number, gap: number, lineWidth = usableWidth): Text =>
-    ({ lines: wrapPrintText(content, family, strong, number, lineWidth), size: number, step, gap });
+    ({ lines: wrapPrintText(content, family, strong, number, lineWidth, true), size: number, step, gap });
   const prepared = new Map<PrintItem, Text>();
   for (const item of [...front, ...items]) {
     if (item.kind === "text") prepared.set(item, makeText(item.content, bodySize, regular, bold, bodyStep, bodyStep * 0.42));
@@ -148,6 +150,10 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
     for (let index = start; index < sequence.length; index++) {
       const next = sequence[index];
       if (next.kind === "break") break;
+      if (next.kind === "separator") {
+        total += bodyStep;
+        continue;
+      }
       if (next.kind === "image") {
         total += pictures.get(next.id)!.height;
         break;
@@ -180,6 +186,11 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
           if (item.fullPage) addPage();
           break;
         }
+        case "separator":
+          if (cursor - bodyStep < bottom) addPage();
+          page().commands.push({ kind: "rule", x: left(), y: cursor - bodyStep / 2, width: bodySize * 3 });
+          cursor -= bodyStep;
+          break;
         case "heading": {
           const text = prepared.get(item)!;
           const heightNeeded = text.lines.length * text.step + text.gap + (ornament && item.level === 1 ? 8 : 0);
@@ -262,7 +273,15 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
     const pageLeft = mirroredLeft(physical, inner, outer);
     const draw = (line: PrintLine, size: number, x: number, y: number) => {
       for (const span of line.spans) {
-        sheet.drawText(span.text, { x, y, size, font: span.font, color: rgb(0, 0, 0) });
+        if (span.marker) {
+          const [red, green, blue] = span.marker;
+          const color = settings.interior_type === "black_and_white"
+            ? grayscale(red * 0.2126 + green * 0.7152 + blue * 0.0722)
+            : rgb(red, green, blue);
+          sheet.drawCircle({ x: x + size / 2, y: y + size * 0.34, size: size * 0.29, color });
+        } else {
+          sheet.drawText(span.text, { x, y, size, font: span.font, color: rgb(0, 0, 0) });
+        }
         x += span.width;
       }
     };

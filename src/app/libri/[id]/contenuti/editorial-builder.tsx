@@ -18,10 +18,12 @@ import {
   buildEditorialBlockHierarchy,
   isEditorialTextContent,
   getEditorialSectionTitle,
+  getEditorialSubsectionTitle,
   readEditorialMap,
 } from "@/lib/kdp/editorial-hierarchy";
 import type { KdpSectionBlock } from "@/lib/kdp/section-blocks";
 import type { KdpSection } from "@/lib/kdp/sections";
+import { SECTION_STATUS_LABELS, SECTION_TYPE_LABELS, type SectionStatus, type SectionType } from "@/lib/kdp/constants";
 import {
   DeleteSectionForm,
   MoveSectionForm,
@@ -59,13 +61,6 @@ function GroupEditor({ section, blocks, revision, text, images, children }: {
     readImagePlacement(text.group.source.blocks.find(b => b.id === node.id)?.editor_notes ?? null)?.scope !== "chapter") }} images={images} />;
   return <EditorialSubsectionTextEditor bookId={section.book_id} sectionId={section.id} subsectionId={text.group.subsection_id}
     revision={revision} blocks={text.group.subsection_id === null ? openingTextSnapshots(section.id, section.body, blocks) : blocks} images={images}>{children}</EditorialSubsectionTextEditor>;
-}
-
-function getSectionKind(sectionType: string) {
-  if (sectionType === "introduction") return "Introduzione";
-  if (sectionType === "chapter") return "Capitolo";
-  if (sectionType === "conclusion") return "Conclusione";
-  return "Sezione";
 }
 
 function EditorialTextNode({
@@ -165,14 +160,14 @@ export function EditorialOpeningTextEditor({ section, blocks, revision, destinat
   if (!text) return <EditorialSubsectionTextEditor bookId={section.book_id} sectionId={section.id}
     subsectionId={null} revision={revision} blocks={openingTextSnapshots(section.id, section.body, blocks)} images={images}>
     <EditorialDisclosure className="editorial-text-tools"><summary className="ghost-button">Organizza paragrafi e immagini</summary><EditorialTextList blocks={blocks} destinations={destinations} toolsOnly /></EditorialDisclosure>
-    <details><summary>+ Aggiungi immagine</summary><EditorialImageForm bookId={section.book_id} sectionId={section.id} /></details>
+    <details><summary>+ Aggiungi fotografia o immagine</summary><EditorialImageForm bookId={section.book_id} sectionId={section.id} /></details>
   </EditorialSubsectionTextEditor>;
   return <GroupEditor section={section} blocks={blocks} revision={revision} text={text} images={images}>
     <EditorialDisclosure className="editorial-text-tools">
       <summary className="ghost-button">Organizza paragrafi e immagini</summary>
       <EditorialTextList blocks={blocks} destinations={destinations} toolsOnly />
     </EditorialDisclosure>
-    <details><summary>+ Aggiungi immagine</summary><EditorialImageForm bookId={section.book_id} sectionId={section.id} /></details>
+    <details><summary>+ Aggiungi fotografia o immagine</summary><EditorialImageForm bookId={section.book_id} sectionId={section.id} /></details>
   </GroupEditor>;
 }
 
@@ -196,20 +191,19 @@ function EditorialSectionNode({
   const localV2 = useContext(EditorialTextV2Context);
   const v2Mode = localV2 || text.opening.format === "v2" || text.subsections.some(s => s.text.format === "v2");
   const title = getEditorialSectionTitle(section, chapterNumber);
-  const destinations = hierarchy.subsections.map(({ marker }) => ({ id: marker.id, title: marker.title?.trim() || "Senza titolo" }));
-  const sectionKind = getSectionKind(section.section_type);
+  const destinations = hierarchy.subsections.map(({ marker }) => ({ id: marker.id, title: getEditorialSubsectionTitle(marker.title) }));
+  const sectionKind = SECTION_TYPE_LABELS[section.section_type as SectionType] ?? "Sezione";
 
   return (
     <EditorialRevisionContext.Provider value={map.revision}>
     <ImageDestinationContext.Provider value={imageDestinations(destinations, section.section_type === "chapter")}>
     <EditorialDisclosure className="editorial-section-node scroll-target" id={`section-${section.id}`} targets={blocks.map(b => `block-${b.id}`)}>
       <summary className="editorial-node-summary editorial-section-summary">
-        <span className="editorial-node-label">{sectionKind}</span>
+        <span className="editorial-node-label">{title === sectionKind ? "" : sectionKind}</span>
         <span className="editorial-section-title">{title}</span>
-        <span className="editorial-child-count">
-          {hierarchy.subsections.length > 0
-            ? `${hierarchy.subsections.length} ${hierarchy.subsections.length === 1 ? "sottosezione" : "sottosezioni"}`
-            : "Testo"}
+        <span className={`editorial-part-status is-${section.section_status}`}>
+          {section.section_status === "ready" && <span aria-hidden="true">✓ </span>}
+          {SECTION_STATUS_LABELS[section.section_status as SectionStatus]}
         </span>
       </summary>
 
@@ -237,7 +231,7 @@ function EditorialSectionNode({
             <AddImageV2 bookId={section.book_id} sectionId={section.id} chapter />
           </>}
           {hierarchy.subsections.map((subsection, subsectionIndex) => {
-            const subsectionTitle = subsection.marker.title?.trim() || "Senza titolo";
+            const subsectionTitle = getEditorialSubsectionTitle(subsection.marker.title);
             const textCount = subsection.blocks.filter(isEditorialTextContent).length;
             const subsectionText = text.subsections.find(s => s.marker.id === subsection.marker.id)!.text;
 
@@ -264,7 +258,7 @@ function EditorialSectionNode({
                     <EditorialTextList blocks={subsection.blocks} destinations={destinations} currentSubsectionId={subsection.marker.id} toolsOnly />
                   </EditorialDisclosure>
 
-                  <details><summary>+ Aggiungi immagine</summary><EditorialImageForm bookId={section.book_id} sectionId={section.id} subsectionId={subsection.marker.id} /></details>
+                  <details><summary>+ Aggiungi fotografia o immagine</summary><EditorialImageForm bookId={section.book_id} sectionId={section.id} subsectionId={subsection.marker.id} /></details>
                   <div className="editorial-subsection-actions">
                     <div className="editorial-order-actions" aria-label="Riordina sottosezione">
                       {subsectionIndex > 0 ? (
@@ -385,35 +379,36 @@ export function EditorialBuilder({
   textEditorV2Enabled = false,
 }: EditorialBuilderProps) {
   let chapterNumber = 0;
+  const parts = sections.map(section => ({
+    section,
+    chapter: section.section_type === "chapter" ? ++chapterNumber : null,
+  }));
+  const pending = parts.filter(({ section }) => ["draft", "needs_review"].includes(section.section_status));
 
   return (
     <ImageContext.Provider value={images}><EditorialTextV2Context.Provider value={textEditorV2Enabled}><EditorialDraftProvider>
     <section className="editorial-builder" aria-label="Struttura editoriale del libro">
-      <div className="editorial-book-root">
-        <span className="editorial-book-mark" aria-hidden="true">B</span>
-        <div>
-          <p className="editorial-node-label">Libro</p>
-          <p className="editorial-book-help">
-            Apri un capitolo, poi una sottosezione, per lavorare sul testo.
-          </p>
-        </div>
-      </div>
+      <details className="editorial-pending">
+        <summary>Attività da completare <span>{pending.length}</span></summary>
+        {pending.length ? <ul>
+          {pending.map(({ section, chapter }) => <li key={section.id}>
+            <a href={`#section-${section.id}`}>{getEditorialSectionTitle(section, chapter)}</a>
+            <span>{SECTION_STATUS_LABELS[section.section_status as SectionStatus]}</span>
+          </li>)}
+        </ul> : <p>Nessuna parte in bozza o da revisionare.</p>}
+      </details>
 
       <div className="editorial-section-list">
-        {sections.map((section, index) => {
-          if (section.section_type === "chapter") chapterNumber += 1;
-
-          return (
+        {parts.map(({ section, chapter }, index) => (
             <EditorialSectionNode
               blocks={blocksBySection.get(section.id) ?? []}
-              chapterNumber={section.section_type === "chapter" ? chapterNumber : null}
+              chapterNumber={chapter}
               index={index}
               key={section.id}
               section={section}
               sectionCount={sections.length}
             />
-          );
-        })}
+        ))}
       </div>
     </section>
     </EditorialDraftProvider></EditorialTextV2Context.Provider></ImageContext.Provider>

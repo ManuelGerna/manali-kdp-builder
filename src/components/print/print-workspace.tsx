@@ -88,6 +88,7 @@ export async function PrintWorkspace({ id, cover = false, history }: { id: strin
               </EditionForm>
             </Card>
             <Card title="Generazione PDF interno">
+              {!latest && <span id="anteprima-stampa" />}
               <p className="page-copy">{config.trim_size}″ · {config.body_font}, {config.body_font_size} pt · Interlinea {config.line_height}</p>
               {latest ? <p>{latest.report.pages} pagine fisiche. Il testo inizia a pagina fisica {latest.report.manuscriptStart}.</p> : <p>Genera l’interno per conoscere il conteggio fisico e le misure della copertina.</p>}
               <EditionForm bookId={id} mode="interior" label={editions.length ? "Rigenera PDF e anteprima" : "Genera PDF e anteprima"} disabled={archived || Boolean(unsupported)} />
@@ -128,14 +129,15 @@ export async function PrintWorkspace({ id, cover = false, history }: { id: strin
             </div>
           ) : cover ? <Card title="Interno richiesto"><Link className="button" href={`${base}/stampa`}>Genera PDF interno</Link></Card> : null}
           {previewSrc && active ? (
-            <Card title={cover ? "Anteprima della copertina" : "Anteprima del PDF interno"}>
+            <Card>
+              <h2 id="anteprima-stampa">{cover ? "Anteprima della copertina" : "Anteprima del PDF interno"}</h2>
               <PdfPreview geometry={cover ? geometry : undefined} key={previewSrc} src={previewSrc} />
               <div className="card-actions">
                 <a className="secondary-button" href={file(active.row.id, cover ? "cover" : "interior")}>Scarica PDF</a>
                 <a className="secondary-button" href={file(active.row.id, "report")}>Scarica report</a>
                 {active.report.coverMode ? <a className="button" href={file(active.row.id, "zip")}>Scarica pacchetto ZIP</a> : null}
               </div>
-              <details open><summary>Validazione interna KDP Builder</summary>
+              <details id="validazione-stampa" open><summary>Validazione interna KDP Builder</summary>
                 <ul className="validation-check-list">{active.report.checks.map((check, index) => (
                   <li className={`validation-check validation-check-${check.state}`} key={`${check.name}-${index}`}>
                     <strong>{check.name} · {stateLabels[check.state]}</strong><p>{check.detail}</p>

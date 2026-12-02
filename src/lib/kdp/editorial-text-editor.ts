@@ -51,6 +51,10 @@ export function textDraftIsStale(draft: SubsectionTextDraft, blocks: TextSnapsho
   });
 }
 
+export function textOperationsBlocked(dirty: boolean, stale: boolean, pending: boolean, restored: boolean) {
+  return dirty || stale || pending || !restored;
+}
+
 export function parseTextChanges(value: unknown): TextChange[] {
   if (!Array.isArray(value)) throw new Error("Modifiche testo non valide.");
   const ids = new Set<string>();

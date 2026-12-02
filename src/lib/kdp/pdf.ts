@@ -970,11 +970,11 @@ async function drawBlock(
     });
   }
 
-  if (!block.body) {
+  if (!block.body && !block.editorialTextV2) {
     return;
   }
 
-  drawParagraph(state, block.body, {
+  drawParagraph(state, block.body ?? "", {
     font: block.blockType === "quote" ? state.fonts.bodyItalic : state.fonts.body,
     paragraphSpacing: state.lineHeight * 0.65,
   });

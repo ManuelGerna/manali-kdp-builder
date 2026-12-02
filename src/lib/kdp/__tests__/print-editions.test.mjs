@@ -46,6 +46,8 @@ const read = readEditorialSectionText(chapter, blocks.filter(block => block.sect
 const group = read.opening.group;
 group.nodes.find(node => node.kind === "text" && node.doc.content.length).doc.content.unshift(
   literalParagraph(openingLine + "\r\nSeconda riga.", null, "title"),
+  literalParagraph("⸻"),
+  literalParagraph("🔴 Rosso · 🟠 Arancione · 🟤 Marrone"),
 );
 chapter.settings.editorial_text_v2 = { version: 2, groups: { opening: group } };
 let raster;
@@ -69,6 +71,7 @@ test("canonical mixed V1/V2 source preserves breaks and bold, hides prompts and 
   assert.equal(edited.content[1].attrs.ending, "\r\n");
   assert.equal(edited.content[0].marks[0].type, "bold");
   assert.equal(text.filter(item => item.content[0]?.text === "Prologo conservato in V1.").length, 1);
+  assert(source.items.some(item => item.kind === "separator"));
   assert(!JSON.stringify(source).includes("INVISIBILE-NEL-PDF"));
   assert(!JSON.stringify(source).includes("PROMPT-DA-ESCLUDERE"));
   const image = source.items.find(item => item.id === imageBlock.id);
@@ -85,6 +88,8 @@ test("interior PDF writes embedded fonts, real image, valid page boxes, and a co
   interior = await generatePrintInterior(snapshot, loadImage);
   const pdf = await PDFDocument.load(interior.bytes);
   assert.equal(pdf.getPageCount(), interior.count);
+  assert.equal(pdf.getTitle(), `${snapshot.book.title} · ${snapshot.book.subtitle}`);
+  assert.equal(pdf.getAuthor(), snapshot.book.author_name);
   assert.equal(interior.count % 2, 0);
   assert.deepEqual(pdf.getPage(0).getSize(), { width: 432, height: 648 });
   assert(interior.manuscriptStart >= 4);

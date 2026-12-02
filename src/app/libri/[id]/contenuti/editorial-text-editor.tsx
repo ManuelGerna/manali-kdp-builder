@@ -6,7 +6,7 @@ import { useEditorialTextDraftCache } from "./editorial-disclosure";
 import { saveEditorialSubsectionTextAction, type EditorialTextSaveState } from "./editorial-actions";
 import { EditorialImagePreview } from "./editorial-image-forms";
 import { acknowledgeTextDraft, changedSubsectionTexts, createSubsectionTextDraft, editSubsectionTextDraft,
-  isEditableTextBlock, readSubsectionTextDraft, textDraftIsStale, type TextSnapshot } from "@/lib/kdp/editorial-text-editor";
+  isEditableTextBlock, readSubsectionTextDraft, textDraftIsStale, textOperationsBlocked, type TextSnapshot } from "@/lib/kdp/editorial-text-editor";
 
 function LiteralText({ value, title, label, readOnly, onChange }: {
   value: string; title?: boolean; label: string; readOnly: boolean; onChange: (value: string) => void;
@@ -67,8 +67,14 @@ export function EditorialSubsectionTextEditor({ bookId, sectionId, subsectionId,
   }, [state]);
 
   useEffect(() => {
-    if (restored && !dirty && stale && revision >= draft.revision) setDraft(createSubsectionTextDraft(blocks, revision));
-  }, [restored, dirty, stale, revision, draft.revision, blocks]);
+    if (!restored || !stale || revision < draft.revision) return;
+    const savedById = new Map(blocks.map(block => [block.id, block]));
+    const editsAlreadySaved = changedSubsectionTexts(draft).every(change => {
+      const saved = savedById.get(change.block_id);
+      return saved && saved.title === change.title && saved.body === change.body;
+    });
+    if (editsAlreadySaved) setDraft(createSubsectionTextDraft(blocks, revision));
+  }, [restored, stale, revision, draft, blocks]);
 
   // Edits never create, merge, delete or reorder nodes. Native text controls also
   // prevent selections/backspace/paste from crossing an image or block boundary.
@@ -104,8 +110,8 @@ export function EditorialSubsectionTextEditor({ bookId, sectionId, subsectionId,
         if (confirm("Scartare la bozza e usare la versione salvata attualmente visualizzata?")) setDraft(createSubsectionTextDraft(blocks, revision));
       }}>Scarta bozza</button>
     </div>}
-    <fieldset className="editorial-text-operations" disabled={dirty || pending || stale || !restored}>
-      {(dirty || stale) && <p className="field-note">Salva o risolvi la bozza prima di organizzare i contenuti.</p>}
+    <fieldset className="editorial-text-operations" disabled={textOperationsBlocked(dirty, stale, pending, restored)}>
+      {(dirty || stale) && <p className="field-note">Salva il testo o risolvi il conflitto prima di modificare titoli e immagini.</p>}
       {children}
     </fieldset>
   </section>;

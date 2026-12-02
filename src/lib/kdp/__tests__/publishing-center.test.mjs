@@ -252,6 +252,17 @@ test("migrazioni locali applicano RLS, cronologia immutabile, conflitti e prenot
     assert.equal((await db.query("select book_id from public.kdp_publishing_versions")).rows[0].book_id, shared);
     assert.equal((await db.query("update public.kdp_publishing_metadata set revision=2 where book_id=$1 returning revision", [shared])).rows[0].revision, 2);
     assert.equal((await db.query("update public.kdp_publishing_metadata set revision=2 where revision=1 and book_id=$1 returning revision", [shared])).rows.length, 0);
+    const stamp = (await db.query("select updated_at from public.kdp_books where id=$1", [shared])).rows[0].updated_at;
+    const identity = (id, time, revision, title) => db.query("select public.kdp_update_book_identity($1,$2,$3,$4,$5,$6) result", [id,time,revision,title,"Sottotitolo","Autore"]);
+    await assert.rejects(identity(book.id, stamp, 1, "Vietato"), /identity_access_denied/);
+    const receipt = (await identity(shared, stamp, 2, "Nuovo titolo")).rows[0].result;
+    assert.equal(receipt.metadata_revision, 3);
+    const head = (await db.query("select revision,document from public.kdp_publishing_metadata where book_id=$1", [shared])).rows[0];
+    assert.equal(head.document.values.title, "Nuovo titolo");
+    assert.deepEqual(head.document.approved, []);
+    assert.equal((await db.query("select document from public.kdp_publishing_versions where book_id=$1 and revision=2", [shared])).rows[0].document.values.title, "Approvato manualmente");
+    await assert.rejects(identity(shared, stamp, 2, "Modifica concorrente"), /identity_conflict/);
+    assert.equal((await db.query("select title from public.kdp_books where id=$1", [shared])).rows[0].title, "Nuovo titolo");
     await assert.rejects(db.query("insert into public.kdp_publishing_versions(book_id,revision,document,created_at) values($1,9,'{}',now())", [shared]), /permission denied/);
     const reserve = (actor, id, micros, budget, context = {}) =>
       db.query("select public.kdp_ai_reserve($1,$2,'analysis','test',$3,$4,$5) id", [actor, id, micros, budget, JSON.stringify(context)]);

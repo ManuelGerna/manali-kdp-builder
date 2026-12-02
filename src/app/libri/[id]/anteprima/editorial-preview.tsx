@@ -1,4 +1,5 @@
-import { isEditorialTextContent, getEditorialSectionTitle } from "@/lib/kdp/editorial-hierarchy";
+import { getEditorialSectionTitle, getEditorialSubsectionTitle, isEditorialTextContent } from "@/lib/kdp/editorial-hierarchy";
+import { SECTION_TYPE_LABELS, type SectionType } from "@/lib/kdp/constants";
 import { readEditorialSectionText } from "@/lib/kdp/editorial-text-v2";
 import { EditorialGroupV2View } from "../contenuti/editorial-text-v2-render";
 import { EditorialImagePreview } from "../contenuti/editorial-image-forms";
@@ -72,7 +73,7 @@ export function EditorialPreview({ sections, blocks, images = {} }: { sections: 
                       {hierarchy.subsections.filter(({ marker }) => marker.print_visibility === "print").map((subsection) => (
                         <li key={subsection.marker.id}>
                           <a href={`#preview-subsection-${subsection.marker.id}`}>
-                            {subsection.marker.title}
+                            {getEditorialSubsectionTitle(subsection.marker.title)}
                           </a>
                         </li>
                       ))}
@@ -88,17 +89,12 @@ export function EditorialPreview({ sections, blocks, images = {} }: { sections: 
               const openingBlocks = hierarchy.openingBlocks.filter(
                 isEditorialPreviewBlock,
               );
+              const sectionKind = SECTION_TYPE_LABELS[section.section_type as SectionType] ?? "Sezione";
 
               return (
                 <article id={`preview-section-${section.id}`} key={section.id}>
                   <header>
-                    <p className="book-preview-kicker">
-                      {section.section_type === "introduction"
-                        ? "Introduzione"
-                        : section.section_type === "chapter"
-                          ? "Capitolo"
-                          : "Sezione"}
-                    </p>
+                    {sectionKind !== title && <p className="book-preview-kicker">{sectionKind}</p>}
                     <h2>{title}</h2>
                     {section.subtitle ? <p>{section.subtitle}</p> : null}
                   </header>

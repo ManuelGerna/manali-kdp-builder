@@ -585,6 +585,14 @@ export type Database = {
         Args: { p_book_id: string };
         Returns: number;
       };
+      kdp_update_book_identity: {
+        Args: { p_book_id: string; p_expected_updated_at: string; p_expected_metadata_revision: number; p_title: string; p_subtitle: string; p_author: string };
+        Returns: Json;
+      };
+      kdp_save_publishing_metadata: {
+        Args: { p_book_id: string; p_expected_book_updated_at: string; p_expected_revision: number; p_document: Json };
+        Returns: number;
+      };
       bootstrap_editorial_builder_v1: {
         Args: { p_book_id: string };
         Returns: Json;

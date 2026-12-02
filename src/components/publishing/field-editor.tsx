@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { DownloadTextButton } from "@/components/ui/download-text-button";
-import { allFields, categoryKeys, commercialKeys, detailFields, keywordKeys, priceFields, printFields, supplementalFields,
+import { allFields, bookIdentityFields, categoryKeys, commercialKeys, detailFields, keywordKeys, priceFields, printFields, supplementalFields,
   type Metadata } from "@/lib/kdp/publishing-fields";
 import type { Proposal } from "@/lib/kdp/publishing-ai-schema";
 
@@ -63,8 +64,8 @@ function suggestedValue(proposal: Proposal | null, key: string) {
     String(proposal[key as keyof Proposal] ?? "") : "";
 }
 
-export function MetadataEditor({ bookId, original, revision, proposal, mode, archived = false }: {
-  bookId: string; original: Metadata; revision: number; proposal: Proposal | null;
+export function MetadataEditor({ bookId, bookUpdatedAt, original, revision, proposal, mode, archived = false }: {
+  bookId: string; bookUpdatedAt: string; original: Metadata; revision: number; proposal: Proposal | null;
   mode: "seo" | "publishing"; archived?: boolean;
 }) {
   const router = useRouter();
@@ -81,7 +82,7 @@ export function MetadataEditor({ bookId, original, revision, proposal, mode, arc
   async function save() {
     setPending(true); setProblem(""); setMessage("");
     try {
-      const result = await savePublishingPayload(bookId, { operation: "metadata", revision, metadata });
+      const result = await savePublishingPayload(bookId, { operation: "metadata", revision, metadata, bookUpdatedAt });
       setMetadata(result.metadata);
       setDirty(false);
       setMessage("Metadati salvati.");
@@ -105,11 +106,12 @@ export function MetadataEditor({ bookId, original, revision, proposal, mode, arc
         <div className="publishing-fields-grid">
           {group.fields.map(spec => {
             const value = metadata.values[spec.key] ?? "";
-            const suggestion = suggestedValue(proposal, spec.key);
+            const identity = bookIdentityFields.some(key => key === spec.key);
+            const suggestion = identity ? "" : suggestedValue(proposal, spec.key);
             const approvable = commercialKeys.includes(spec.key);
             const approved = metadata.approved.includes(spec.key);
             return <div className={spec.multiline ? "publishing-field-wide" : ""} key={spec.key}>
-              <PublishingField spec={spec} value={value} change={value => setField(spec.key, value)} disabled={locked}
+              <PublishingField spec={spec} value={value} change={value => setField(spec.key, value)} disabled={locked || identity}
                 notice={approvable ? approved ? "Approvato" : "Da approvare" : undefined} />
               {approvable && value && <label className="publishing-check"><input type="checkbox" checked={approved} disabled={locked}
                 onChange={event => {
@@ -132,7 +134,7 @@ export function MetadataEditor({ bookId, original, revision, proposal, mode, arc
             </div>;
           })}
         </div>
-        {group.fields.some(spec => spec.key === "subtitle") && <p className="page-copy">Titolo e sottotitolo insieme · {(metadata.values.title?.length ?? 0) + (metadata.values.subtitle?.length ?? 0)}/200 caratteri.</p>}
+        {group.fields.some(spec => spec.key === "subtitle") && !archived && <Link href={`/libri/${bookId}/impostazioni#dati-libro`}>Modifica titolo, sottotitolo e autore</Link>}
       </Card>)}
       <div className="publishing-save">
         <button className="button" type="button" disabled={locked || (!dirty && revision > 0)} onClick={save}>{pending ? "Salvataggio…" : "Salva revisione metadati"}</button>

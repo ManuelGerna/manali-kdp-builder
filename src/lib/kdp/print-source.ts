@@ -20,6 +20,7 @@ export type PrintSnapshot = {
 export type PrintItem =
   | { kind: "heading"; id: string; level: 1 | 2; text: string; toc: boolean }
   | { kind: "text"; content: LiteralInline[] }
+  | { kind: "separator" }
   | { kind: "break"; blank?: boolean }
   | { kind: "image"; id: string; assetId: string | null; fraction: number; align: string; fullPage: boolean };
 
@@ -55,9 +56,15 @@ export function buildPrintSource(snapshot: PrintSnapshot) {
   const front: PrintItem[] = [];
   const printableAssets = new Set(snapshot.assets.filter(asset => ["uploaded", "approved"].includes(asset.status)).map(asset => asset.id));
   let output = items;
+  const appendParagraph = (content: LiteralInline[]) => {
+    // The manuscript uses U+2E3B as a standalone rule. The print fonts lack
+    // this glyph, so draw it as a rule while keeping the source text intact.
+    const literal = content.map(run => run.type === "text" ? run.text : "\n").join("").trim();
+    output.push(literal === "⸻" ? { kind: "separator" } : { kind: "text", content });
+  };
   const paragraph = (value: string | null, bold = false) => {
     if (value !== null && value !== "") {
-      output.push({ kind: "text", content: literalParagraph(value, null, bold ? "title" : "body").content ?? [] });
+      appendParagraph(literalParagraph(value, null, bold ? "title" : "body").content ?? []);
     }
   };
   const heading = (id: string, text: string | null, level: 1 | 2, toc: boolean) => {
@@ -108,7 +115,7 @@ export function buildPrintSource(snapshot: PrintSnapshot) {
         for (const p of node.doc.content) {
           const row = p.attrs.sourceId ? source.get(p.attrs.sourceId) : undefined;
           if (p.attrs.visibility === "print" && (!row || row.print_visibility === "print")) {
-            output.push({ kind: "text", content: p.content ?? [] });
+            appendParagraph(p.content ?? []);
           }
         }
       }

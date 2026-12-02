@@ -130,7 +130,7 @@ export async function PublishingWorkspace({ id, mode, analysisId, publicationId,
             availability={archived ? "Libro archiviato." : !print.snapshot ? "Analisi integrale disponibile nel flusso editoriale V1/V2." : config.notice} />
         </Card>}
         {seo && run ? <AnalysisResults run={run} stale={stale} /> : null}
-        <MetadataEditor key={`${id}-${mode}-${saved.revision}`} bookId={id} original={saved.metadata} revision={saved.revision}
+        <MetadataEditor key={`${id}-${mode}-${saved.revision}-${book.updated_at}`} bookId={id} bookUpdatedAt={book.updated_at} original={saved.metadata} revision={saved.revision}
           proposal={seo ? proposal : null} mode={mode} archived={archived} />
         {seo ? <PricingCalculator key={`${latest?.id}-${saved.revision}`} edition={latest} market={saved.metadata.values.marketplace || "Amazon.it"}
           listPrice={saved.metadata.values.price ?? ""} override={saved.metadata.values.printCost} suggestion={suggestion} /> :

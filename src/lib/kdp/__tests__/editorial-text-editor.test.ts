@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { acknowledgeTextDraft, changedSubsectionTexts, createSubsectionTextDraft, editSubsectionTextDraft,
-  parseTextChanges, preserveTextNewlines, readSubsectionTextDraft, textDraftIsStale, openingTextSnapshots } from "../editorial-text-editor.ts";
+  parseTextChanges, preserveTextNewlines, readSubsectionTextDraft, textDraftIsStale, textOperationsBlocked, openingTextSnapshots } from "../editorial-text-editor.ts";
+
+test("Image operations unlock after a saved draft is acknowledged and refreshed", () => {
+  const original = createSubsectionTextDraft([text, image], 2);
+  const edited = editSubsectionTextDraft(original, text.id, "body", "Modifica");
+  assert.equal(textOperationsBlocked(changedSubsectionTexts(edited).length > 0, false, false, true), true);
+  const saved = changedSubsectionTexts(edited);
+  const acknowledged = acknowledgeTextDraft(edited, 3, saved);
+  const refreshed = [{ ...text, body: "Modifica" }, image];
+  assert.equal(textOperationsBlocked(changedSubsectionTexts(acknowledged).length > 0, textDraftIsStale(acknowledged, refreshed, 3), false, true), false);
+});
 
 const text = { id: "text", block_type: "text", title: null, body: "  Primo\r\nsecondo\n\n• voce  \r\nFine", asset_id: null, editor_notes: null };
 const image = { ...text, id: "image", block_type: "image", body: null, asset_id: "asset" };

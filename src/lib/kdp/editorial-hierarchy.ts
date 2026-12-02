@@ -74,6 +74,10 @@ export function getEditorialSectionTitle(section: { title: string | null; sectio
   return chapterNumber && !/^\d+(?:[.)]|\s)/.test(title) ? `${chapterNumber}. ${title}` : title;
 }
 
+export function getEditorialSubsectionTitle(title: string | null | undefined) {
+  return title?.trim() || "Sottosezione senza titolo";
+}
+
 export function planEditorialSubsectionMove<T extends EditorialBlockLike>(blocks: T[], id: string, direction: "up" | "down", map: EditorialMap): string[] {
   const h = buildEditorialBlockHierarchy(blocks, map);
   const index = h.subsections.findIndex(s => s.marker.id === id);

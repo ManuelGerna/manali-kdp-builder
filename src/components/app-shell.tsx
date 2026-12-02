@@ -8,6 +8,7 @@ type AppShellProps = {
   eyebrow?: string;
   description?: string;
   actions?: React.ReactNode;
+  compact?: boolean;
 };
 
 export function AppShell({
@@ -16,11 +17,12 @@ export function AppShell({
   eyebrow = "KDP Builder",
   description,
   actions,
+  compact = false,
 }: AppShellProps) {
   return (
     <div className="app-shell">
       <AppSidebar />
-      <main className="shell-main">
+      <main className={compact ? "shell-main shell-main-compact" : "shell-main"}>
         <PageHeader
           actions={actions}
           description={description}

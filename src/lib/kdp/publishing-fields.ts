@@ -41,6 +41,7 @@ export const supplementalFields = [
   field("marketNotes", "Note manuali su concorrenti ed evidenze", 1800, { multiline: true }),
 ];
 export const allFields = [...detailFields, ...printFields, ...priceFields, ...supplementalFields];
+export const bookIdentityFields = ["title", "subtitle", "author"] as const;
 export const commercialKeys = ["title", "subtitle", "description", "audience", "price", ...categoryKeys, ...keywordKeys, "blurb", "positioning"];
 export const publicationStatuses = {
   preparing: "Da preparare", ready: "Pronto per invio", submitted: "Inviato a KDP", review: "In revisione Amazon",

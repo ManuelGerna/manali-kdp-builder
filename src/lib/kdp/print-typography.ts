@@ -6,7 +6,12 @@ import type { LiteralInline } from "@/lib/kdp/editorial-text-v2";
 
 type Face = { font: PDFFont; chars: Set<number> };
 export type FontFamily = Face[];
-export type PrintSpan = { text: string; font: PDFFont; width: number };
+const editorialMarkers: Record<string, readonly [number, number, number]> = {
+  "🔴": [0.76, 0.13, 0.16],
+  "🟠": [0.9, 0.41, 0.09],
+  "🟤": [0.46, 0.27, 0.16],
+};
+export type PrintSpan = { text: string; font: PDFFont; width: number; marker?: readonly [number, number, number] };
 export type PrintLine = { spans: PrintSpan[]; width: number };
 
 const files = new Map<string, Promise<Buffer>>();
@@ -35,6 +40,7 @@ export function wrapPrintText(
   bold: FontFamily,
   size: number,
   maxWidth: number,
+  drawEditorialMarkers = false,
 ): PrintLine[] {
   const lines: PrintLine[] = [];
   let line: PrintLine = { spans: [], width: 0 };
@@ -43,16 +49,21 @@ export function wrapPrintText(
     line = { spans: [], width: 0 };
   }
   function createSpans(value: string, family: FontFamily) {
-    const runs: { text: string; font: PDFFont }[] = [];
+    const runs: Omit<PrintSpan, "width">[] = [];
     for (const character of value) {
       const code = character.codePointAt(0)!;
       const face = family.find(candidate => candidate.chars.has(code));
+      const marker = drawEditorialMarkers ? editorialMarkers[character] : undefined;
+      if (!face && marker) {
+        runs.push({ text: character, font: family[0].font, marker });
+        continue;
+      }
       if (!face) throw new Error(`Carattere non disponibile nel font incorporato: U+${code.toString(16).toUpperCase().padStart(4, "0")} (${character}).`);
       const previous = runs.at(-1);
-      if (previous?.font === face.font) previous.text += character;
+      if (previous?.font === face.font && !previous.marker) previous.text += character;
       else runs.push({ text: character, font: face.font });
     }
-    return runs.map(run => ({ ...run, width: run.font.widthOfTextAtSize(run.text, size) }));
+    return runs.map(run => ({ ...run, width: run.marker ? size : run.font.widthOfTextAtSize(run.text, size) }));
   }
   function append(spans: PrintSpan[]) {
     for (const span of spans) {

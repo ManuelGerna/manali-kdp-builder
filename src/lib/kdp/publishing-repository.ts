@@ -4,12 +4,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import type { Database, Json, Tables } from "@/types/database";
 import { editionReport, isCurrentEdition, readPrintSnapshot, snapshotVersion } from "./print-editions";
-import { amazonUrl, confirmations, isIsoDate, kdpDecimal, marketplaces, missingMetadata, publicationStatuses, validateMetadata, type Metadata } from "./publishing-fields";
+import { amazonUrl, bookIdentityFields, confirmations, isIsoDate, kdpDecimal, marketplaces, missingMetadata, publicationStatuses, validateMetadata, type Metadata } from "./publishing-fields";
 import { calculatePaperback, costOfPrint, kdpCurrency } from "./publishing-pricing";
 import type { PrintConfig } from "./print-specs";
 
 type Client = SupabaseClient<Database>;
-export type PublishingBook = Pick<Tables<"kdp_books">, "id" | "title" | "subtitle" | "author_name" | "language" | "archived_at" | "status">;
+export type PublishingBook = Pick<Tables<"kdp_books">, "id" | "title" | "subtitle" | "author_name" | "language" | "archived_at" | "status" | "updated_at">;
 export const asJson = (value: unknown) => value as Json;
 export const uuidPattern = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 
@@ -28,7 +28,7 @@ export async function publishingSession() {
 
 export async function publishingBook(client: Client, id: string): Promise<PublishingBook | null> {
   if (!uuidPattern.test(id)) return null;
-  const { data, error } = await client.from("kdp_books").select("id,title,subtitle,author_name,language,archived_at,status").eq("id", id).maybeSingle();
+  const { data, error } = await client.from("kdp_books").select("id,title,subtitle,author_name,language,archived_at,status,updated_at").eq("id", id).maybeSingle();
   if (error) throw new Error("Impossibile leggere il libro.");
   return data;
 }
@@ -38,23 +38,30 @@ export function defaultMetadata(book: PublishingBook): Metadata {
     language: ({ it: "Italiano", en: "Inglese" } as Record<string, string>)[book.language] ?? book.language, marketplace: "Amazon.it" } };
 }
 
+function withBookIdentity(book: PublishingBook, metadata: Metadata): Metadata {
+  const identity = { title: book.title, subtitle: book.subtitle ?? "", author: book.author_name };
+  const changed: readonly string[] = bookIdentityFields.filter(key => identity[key] !== (metadata.values[key] ?? ""));
+  return {
+    values: { ...metadata.values, ...identity },
+    approved: metadata.approved.filter(key => !changed.includes(key)),
+  };
+}
+
 export async function readPublishingMetadata(client: Client, book: PublishingBook) {
   const { data, error } = await client.from("kdp_publishing_metadata").select("*").eq("book_id", book.id).maybeSingle();
   if (error) throw new Error("Metadati non disponibili. Verifica la migrazione del centro pubblicazione.");
-  return { revision: data?.revision ?? 0, metadata: data ? validateMetadata(data.document) : defaultMetadata(book) };
+  return { revision: data?.revision ?? 0, metadata: data ? withBookIdentity(book, validateMetadata(data.document)) : defaultMetadata(book) };
 }
 
-export async function savePublishingMetadata(client: Client, book: PublishingBook, revision: unknown, input: unknown) {
+export async function savePublishingMetadata(client: Client, book: PublishingBook, revision: unknown, input: unknown, expectedBookUpdatedAt: unknown) {
   if (!Number.isSafeInteger(revision) || Number(revision) < 0) throw new Error("Revisione non valida.");
-  const metadata = validateMetadata(input);
+  const metadata = validateMetadata(withBookIdentity(book, validateMetadata(input)));
   if (book.archived_at || book.status === "archived") throw new Error("Ripristina il libro per modificare i metadati.");
-  const document = asJson(metadata);
-  const result = Number(revision) === 0
-    ? await client.from("kdp_publishing_metadata").insert({ book_id: book.id, document }).select("revision").single()
-    : await client.from("kdp_publishing_metadata").update({ document, revision: Number(revision) + 1 })
-      .eq("book_id", book.id).eq("revision", Number(revision)).select("revision").maybeSingle();
-  if (result.error || !result.data) throw new Error("Salvataggio non confermato. Ricarica la versione corrente prima di riprovare.");
-  return { revision: result.data.revision, metadata };
+  if (typeof expectedBookUpdatedAt !== "string" || !expectedBookUpdatedAt) throw new Error("Versione del libro mancante. Ricarica la pagina.");
+  const result = await client.rpc("kdp_save_publishing_metadata", { p_book_id: book.id, p_expected_book_updated_at: expectedBookUpdatedAt,
+    p_expected_revision: Number(revision), p_document: asJson(metadata) });
+  if (result.error || !result.data) throw new Error("Salvataggio non confermato. Libro o metadati potrebbero essere cambiati: ricarica prima di riprovare.");
+  return { revision: result.data, metadata };
 }
 
 export type PublishingEdition = {

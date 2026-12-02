@@ -8,11 +8,7 @@ const bookIdPattern = /^\/libri\/([0-9a-f-]{36})(?:\/|$)/i;
 const items = [
   { label: "Panoramica", suffix: "" },
   { label: "Contenuti", suffix: "/contenuti" },
-  { label: "Design & impaginazione", suffix: "/impostazioni" },
-  { label: "Copertina", suffix: "/copertina" },
-  { label: "SEO & metadata", suffix: "/kdp" },
-  { label: "Pubblicazione", suffix: "/pubblicazione" },
-  { label: "Analytics", suffix: "/analytics" },
+  { label: "Design e impaginazione", suffix: "/impostazioni" },
 ];
 
 export function WorkspaceNavigation() {
@@ -24,11 +20,10 @@ export function WorkspaceNavigation() {
   const base = `/libri/${match[1]}`;
   const isCurrent = (suffix: string) =>
     suffix === "" ? pathname === base : pathname === `${base}${suffix}` ||
-      (suffix === "/impostazioni" && pathname === `${base}/stampa`);
+      (suffix === "/impostazioni" && ["/stampa", "/copertina"].some(path => pathname === `${base}${path}`));
 
   return (
     <nav aria-label="Workspace del libro" className="book-workspace-nav">
-      <span className="workspace-label">Workspace editoriale</span>
       <div className="book-workspace-links">
         {items.map((item) => (
           <Link
@@ -38,9 +33,6 @@ export function WorkspaceNavigation() {
             key={item.label}
           >
             {item.label}
-            {item.suffix === "/analytics" ? (
-              <small>Prossimamente</small>
-            ) : null}
           </Link>
         ))}
       </div>

@@ -1,5 +1,5 @@
 import { listEditorialImageAssets } from "@/lib/kdp/assets";
-import { readEditorialMap } from "@/lib/kdp/editorial-hierarchy";
+import { getEditorialSectionTitle, getEditorialSubsectionTitle, readEditorialMap } from "@/lib/kdp/editorial-hierarchy";
 import { EditorialImageRecovery } from "./editorial-image-recovery";
 import { cleanupEditorialImages } from "@/lib/kdp/editorial-image-storage";
 import { Suspense } from "react";
@@ -218,19 +218,16 @@ export default async function BookContentsPage({
 
   return (
     <AppShell
-      title="Editorial Builder"
+      title="Contenuti"
       eyebrow={book.title}
-      description={book.subtitle || "Organizza capitoli, sottosezioni e testi."}
+      compact
       actions={
         <>
           <a className="button" href="#nuova-sezione">
             + Nuova parte
           </a>
           <Link className="secondary-button" href={`/libri/${book.id}/anteprima`}>
-            Anteprima libretto
-          </Link>
-          <Link className="secondary-button" href={`/libri/${book.id}`}>
-            Torna al libro
+            Anteprima
           </Link>
         </>
       }
@@ -255,28 +252,10 @@ export default async function BookContentsPage({
           </p>
         ) : null}
 
-        <div className="editorial-builder-intro">
-          <div>
-            <p className="editorial-node-label">Struttura logica</p>
-            <h2>{book.title}</h2>
-            <p>
-              Il contenuto è raccolto in livelli. Apri solo la parte su cui vuoi
-              lavorare: il resto del libro rimane compatto.
-            </p>
-          </div>
-          <span>{sections.length} parti</span>
-          <Link className="ghost-button" href={`/libri/${book.id}/impostazioni`}>Modifica titolo del libro</Link>
-        </div>
-
         {blocksResult.data === null ? null : mapState.error || mapState.needsBootstrap ? (
           <EditorialSetup bookId={book.id} error={mapState.error} />
         ) : sections.length === 0 ? (
           <EmptyState
-            action={
-              <a className="button" href="#nuova-sezione">
-                Crea la prima parte
-              </a>
-            }
             title="Il libro è ancora vuoto"
             description="Inizia da un'introduzione, un capitolo o una conclusione."
           />
@@ -285,12 +264,14 @@ export default async function BookContentsPage({
           {assets.error && <p role="alert">{assets.error}</p>}
           <EditorialImageRecovery bookId={book.id}
             assets={(assets.data ?? []).filter(asset => asset.prompt === "editorial-image-v1:pending")}
-            destinations={sections.flatMap(section => {
+            destinations={sections.flatMap((section, index) => {
               const rows = blocks.filter(block => block.section_id === section.id);
               const map = readEditorialMap(section.settings, rows);
-              return [{ sectionId: section.id, revision: map.revision, title: section.title || "Introduzione" },
+              const chapter = section.section_type === "chapter" ? sections.slice(0, index + 1).filter(part => part.section_type === "chapter").length : null;
+              const title = getEditorialSectionTitle(section, chapter);
+              return [{ sectionId: section.id, revision: map.revision, title },
                 ...map.subsections.map(subsection => ({ sectionId: section.id, subsectionId: subsection.heading_block_id,
-                  revision: map.revision, title: `${section.title || "Introduzione"} / ${rows.find(row => row.id === subsection.heading_block_id)?.title || "Sottosezione"}` }))];
+                  revision: map.revision, title: `${title} / ${getEditorialSubsectionTitle(rows.find(row => row.id === subsection.heading_block_id)?.title)}` }))];
             })} />
           <EditorialBuilder
             textEditorV2Enabled={editorialTextV2LocalEnabled()}

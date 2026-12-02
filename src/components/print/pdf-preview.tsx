@@ -62,9 +62,13 @@ export function PdfPreview({ src, geometry }: { src: string; geometry?: Geometry
   useEffect(() => {
     let active = true;
     let destroy: (() => void) | undefined;
-    import("pdfjs-dist").then(module => {
+    // PDF.js ships a bundled ES module. Load it as an asset to avoid wrapping
+    // its internal Webpack runtime in the application's Webpack runtime.
+    const moduleUrl = new URL("pdfjs-dist/legacy/build/pdf.mjs", import.meta.url).toString();
+    const loadPdf = import(/* webpackIgnore: true */ moduleUrl) as Promise<typeof import("pdfjs-dist")>;
+    loadPdf.then(module => {
       if (!active) return;
-      module.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
+      module.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url).toString();
       const task = module.getDocument({ url: src, isEvalSupported: false, useSystemFonts: false, disableFontFace: false });
       destroy = () => { void task.destroy().catch(() => undefined); };
       return task.promise.then(document => { if (active) setPdf(document); });
