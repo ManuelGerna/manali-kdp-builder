@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { DownloadTextButton } from "@/components/ui/download-text-button";
-import { allFields, bookIdentityFields, categoryKeys, commercialKeys, detailFields, keywordKeys, priceFields, printFields, supplementalFields,
+import { allFields, centralizedFields, categoryKeys, commercialKeys, detailFields, keywordKeys, priceFields, printFields, supplementalFields,
   type Metadata } from "@/lib/kdp/publishing-fields";
 import type { Proposal } from "@/lib/kdp/publishing-ai-schema";
 
@@ -106,7 +106,7 @@ export function MetadataEditor({ bookId, bookUpdatedAt, original, revision, prop
         <div className="publishing-fields-grid">
           {group.fields.map(spec => {
             const value = metadata.values[spec.key] ?? "";
-            const identity = bookIdentityFields.some(key => key === spec.key);
+            const identity = centralizedFields.includes(spec.key);
             const suggestion = identity ? "" : suggestedValue(proposal, spec.key);
             const approvable = commercialKeys.includes(spec.key);
             const approved = metadata.approved.includes(spec.key);
@@ -134,7 +134,7 @@ export function MetadataEditor({ bookId, bookUpdatedAt, original, revision, prop
             </div>;
           })}
         </div>
-        {group.fields.some(spec => spec.key === "subtitle") && !archived && <Link href={`/libri/${bookId}/impostazioni#dati-libro`}>Modifica titolo, sottotitolo e autore</Link>}
+        {group.fields.some(spec => spec.key === "subtitle") && !archived && <Link href={`/libri/${bookId}/dati-editoriali`}>Modifica dati editoriali</Link>}
       </Card>)}
       <div className="publishing-save">
         <button className="button" type="button" disabled={locked || (!dirty && revision > 0)} onClick={save}>{pending ? "Salvataggio…" : "Salva revisione metadati"}</button>

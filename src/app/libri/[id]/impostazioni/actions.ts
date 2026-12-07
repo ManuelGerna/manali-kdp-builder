@@ -20,7 +20,6 @@ import {
 } from "@/lib/kdp/constants";
 import {
   getBookVisibilityFromFormData,
-  isBookVisibility,
 } from "@/lib/kdp/book-visibility";
 import { updateBookSettings } from "@/lib/kdp/books";
 import { createOwnershipActor } from "@/lib/kdp/ownership";
@@ -255,7 +254,6 @@ export async function updateSettingsAction(
 ): Promise<SettingsFormState> {
   const bookId = getString(formData, "book_id");
   const fields = getFields(formData);
-  const visibility = getBookVisibilityFromFormData(formData);
   const bodyFontSize = parseClosedNumber(
     fields.body_font_size ?? "",
     BODY_FONT_SIZE_VALUES,
@@ -344,13 +342,6 @@ export async function updateSettingsAction(
     };
   }
 
-  if (!isBookVisibility(visibility)) {
-    return {
-      message: "Visibilita libretto non valida.",
-      fields,
-    };
-  }
-
   const { supabase, actor, error } =
     await getAuthenticatedSupabase("update-settings");
 
@@ -373,7 +364,6 @@ export async function updateSettingsAction(
   const result = await updateBookSettings(supabase, {
     bookId,
     actor,
-    visibility,
     trimSize: fields.trim_size as TrimSize,
     bleed: fields.bleed === "true",
     interiorType: fields.interior_type as InteriorType,

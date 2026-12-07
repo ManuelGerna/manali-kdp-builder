@@ -86,6 +86,12 @@ export function EditorialImageNode({ block, url, alt, canMoveUp, canMoveDown, an
     <EditorialImagePreview notes={block.editor_notes} url={url} alt={alt} />
     <div className="editorial-inline-actions">
       {!v2 && (["up", "down"] as const).filter(d => d === "up" ? canMoveUp : canMoveDown).map(direction => <form action={moveEditorialTextAction} key={direction}><Identity {...identity} /><input type="hidden" name="direction" value={direction} /><Submit>{direction === "up" ? "Immagine su" : "Immagine giù"}</Submit></form>)}
+      {!v2 && (canMoveUp || canMoveDown) && <details><summary>Sposta immagine</summary>
+        <div className="editorial-inline-actions">
+          {canMoveUp && <form action={moveEditorialTextAction}><Identity {...identity} /><input type="hidden" name="direction" value="first" /><Submit>All’inizio del gruppo</Submit></form>}
+          {canMoveDown && <form action={moveEditorialTextAction}><Identity {...identity} /><input type="hidden" name="direction" value="last" /><Submit>Alla fine del gruppo</Submit></form>}
+        </div>
+      </details>}
       {v2 && <form action={saveEditorialImageAction} className="editorial-image-position"><Identity {...identity} /><input type="hidden" name="image_v2" value="true" /><input type="hidden" name="operation" value="move_image" /><label>Sposta immagine<select name="destination" required defaultValue=""><option value="" disabled>Scegli posizione</option>{destinations.map(d => <option key={d.value} value={d.value}>{d.title}</option>)}</select></label><Submit>Sposta immagine</Submit></form>}
       <form action={v2 ? saveEditorialImageAction : deleteEditorialTextAction} onSubmit={e => { if (!confirm("Eliminare questa immagine?")) e.preventDefault(); }}><Identity {...identity} />{v2 && <><input type="hidden" name="image_v2" value="true" /><input type="hidden" name="operation" value="delete_image" /></>}<Submit>Elimina immagine</Submit></form>
     </div>
@@ -96,11 +102,14 @@ export function EditorialImageNode({ block, url, alt, canMoveUp, canMoveDown, an
 
 export function EditorialImagePreview({ notes, url, alt }: { notes: string | null; url?: string; alt?: string }) {
   const style = editorialImageStyle(notes);
+  const [unavailable, setUnavailable] = useState<string>();
   return (
     <div style={{ width: style.size === "small" ? "33%" : style.size === "medium" ? "66%" : "100%", marginLeft: style.align === "left" ? 0 : "auto", marginRight: style.align === "right" ? 0 : "auto" }}>
       {/* Signed private Storage URL; intrinsic proportions, no cropping. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      {url ? <img src={url} alt={alt || "Immagine del capitolo"} style={{ display: "block", width: "100%", height: "auto" }} /> : <p>Anteprima non disponibile. Ricarica la pagina.</p>}
+      {url && unavailable !== url ? <img src={url} alt={alt || "Immagine del capitolo"}
+        onError={() => setUnavailable(url)} style={{ display: "block", width: "100%", height: "auto" }} /> :
+        <p>Immagine non disponibile. <button className="ghost-button" type="button" onClick={() => window.location.reload()}>Ricarica la pagina</button></p>}
     </div>
   );
 }

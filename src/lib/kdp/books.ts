@@ -34,7 +34,7 @@ export type CreateBookInput = {
 export type UpdateBookSettingsInput = {
   bookId: string;
   actor: OwnershipActor;
-  visibility: BookVisibility;
+  visibility?: BookVisibility;
   trimSize: string;
   bleed: boolean;
   interiorType: string;
@@ -103,7 +103,7 @@ const DEFAULT_SETTINGS_INSERT = {
 } satisfies Omit<TablesInsert<"kdp_book_settings">, "book_id">;
 
 const BOOK_LIST_SELECT =
-  "id,title,subtitle,author_name,language,book_type,status,ai_usage_type,internal_description,visibility,created_by,created_by_user_id,created_by_email,updated_by_user_id,updated_by_email,archived_at,archived_by_user_id,archived_by_email,created_at,updated_at";
+  "id,title,subtitle,author_name,series_id,editorial_print,language,book_type,status,ai_usage_type,internal_description,visibility,created_by,created_by_user_id,created_by_email,updated_by_user_id,updated_by_email,archived_at,archived_by_user_id,archived_by_email,created_at,updated_at";
 
 function redactLogText(value: string | null | undefined) {
   if (!value) {

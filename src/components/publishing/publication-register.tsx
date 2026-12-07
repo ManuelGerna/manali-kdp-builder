@@ -99,6 +99,10 @@ export function PublicationRegister({ bookId, revision, metadata, editions, row,
             change={value => setDetails(previous => ({ ...previous, [key]: value }))} />)}
       </div>
       <div className="card-actions"><button className="button" type="button" disabled={blocked} onClick={save}>{pending ? "Salvataggio…" : "Salva stato e checklist"}</button>
+        {row?.print_edition_id && (frozen || (row.metadata_revision === revision && row.print_edition_id === editionId && current)) &&
+          <a className="secondary-button" href={`/libri/${bookId}/pubblicazione/pacchetto?edizione=${row.id}`}>
+            {frozen || row.status === "ready" ? "Scarica pacchetto completo KDP" : "Scarica pacchetto per il collaudo KDP"}
+          </a>}
         <a href="https://kdp.amazon.com/it_IT/bookshelf" target="_blank" rel="noreferrer" className="secondary-button">Apri Amazon KDP</a>
         {row && <Link className="secondary-button" href={`/libri/${bookId}/pubblicazione?nuova=1`}>Nuova registrazione</Link>}</div>
       {message && <p role="status">{message}</p>}

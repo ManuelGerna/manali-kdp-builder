@@ -4,23 +4,26 @@ import { canonicalJson } from "@/lib/kdp/editorial-text-v2";
 import { generatePrintCover, type CoverInput } from "@/lib/kdp/print-cover";
 import { generatePrintInterior, type PrintCheck } from "@/lib/kdp/print-interior";
 import { printOptions, type PrintSnapshot } from "@/lib/kdp/print-source";
+import { publicationYear, readEditorialPrint } from "@/lib/kdp/editorial-details";
 import type { createClient } from "@/lib/supabase/server";
 import type { Json, Tables } from "@/types/database";
 
-export const PRINT_ENGINE_VERSION = 2;
+export const PRINT_ENGINE_VERSION = 3;
 const BUCKET = "kdp-print-editions";
 const MAX_ZIP = 50 * 1024 * 1024;
 type Client = Awaited<ReturnType<typeof createClient>>;
 export type EditionRow = Tables<"kdp_exports">;
 export const editionFiles = { interior: "interno.pdf", cover: "copertina.pdf", report: "validazione.json" } as const;
 type EditionFile = typeof editionFiles[keyof typeof editionFiles];
+type CoverSourceFile = "sorgenti/fronte" | "sorgenti/retro" | "sorgenti/copertina.pdf";
 type EditionReport = {
   version: string; book: string; engine: number; snapshot: string; createdAt: string; pages: number;
   parentInterior: string | null; coverMode: CoverInput["mode"] | null; manuscriptStart: number;
   contentVersion: string; settingsVersion: string; assetVersion: string;
   coverSourceHashes: Record<string, string>;
+  coverCopyVersion?: string;
   settings: Record<string, unknown>; assetHashes: Record<string, string>;
-  hashes: Partial<Record<EditionFile, string>>; interiorChecks: PrintCheck[]; checks: PrintCheck[];
+  hashes: Partial<Record<EditionFile | CoverSourceFile, string>>; interiorChecks: PrintCheck[]; checks: PrintCheck[];
 };
 
 export function hashFile(value: Uint8Array | string) {
@@ -28,7 +31,32 @@ export function hashFile(value: Uint8Array | string) {
 }
 
 export function snapshotVersion(snapshot: PrintSnapshot) {
-  return hashFile(canonicalJson(snapshot));
+  const { book, settings, sections, blocks, assets, importProject, editorial } = snapshot;
+  const options = readEditorialPrint(book.editorial_print);
+  const fields = editorial?.fields ?? {};
+  const automatic = !sections.some(section => section.section_type === "title_page" && section.section_status !== "archived"
+    && sections.every(other => other.sort_order >= section.sort_order || other.section_status === "archived"));
+  const show = (key: typeof options.hidden[number]) => automatic && !options.hidden.includes(key);
+  const visible = {
+    series: show("series") ? editorial?.seriesName || fields.series || "" : "",
+    volume: show("volume") ? fields.volume || "" : "",
+    brand: show("brand") || options.copyright ? fields.brand || "" : "",
+    year: show("year") || options.copyright ? publicationYear(fields) : "",
+    legal: options.copyright ? [fields.edition,fields.isbn,fields.imprint,fields.contributors] : [],
+    logo: show("logo") ? editorial?.seriesLogo ?? null : null,
+  };
+  const omit = (row: object, ignored: readonly string[]) =>
+    Object.fromEntries(Object.entries(row).filter(([key]) => !ignored.includes(key)));
+  const withoutAudit = (row: object) => omit(row,["updated_at","updated_by_user_id","updated_by_email"]);
+  return hashFile(canonicalJson({
+    book: { title:book.title, subtitle:book.subtitle, author:book.author_name, language:book.language, options },
+    settings: omit(settings,["updated_at","created_at"]), sections:sections.map(withoutAudit), blocks:blocks.map(withoutAudit), assets,
+    importProject, visible,
+  }));
+}
+
+export function coverCopyVersion(snapshot: PrintSnapshot) {
+  return hashFile(canonicalJson({ title:snapshot.book.title, author:snapshot.book.author_name, blurb:snapshot.editorial?.approvedBlurb ?? "" }));
 }
 
 export function editionReport(row: Pick<EditionRow, "validation_report">): EditionReport | null {
@@ -37,8 +65,9 @@ export function editionReport(row: Pick<EditionRow, "validation_report">): Editi
     && Array.isArray(report.interiorChecks) && report.hashes && report.assetHashes ? report : null;
 }
 
-export function isCurrentEdition(report: EditionReport, snapshot: string) {
-  return report.engine === PRINT_ENGINE_VERSION && report.snapshot === snapshot;
+export function isCurrentEdition(report: EditionReport, snapshot: string, coverCopy?: string) {
+  return report.engine === PRINT_ENGINE_VERSION && report.snapshot === snapshot &&
+    (!report.coverMode || coverCopy === undefined || report.coverCopyVersion === coverCopy);
 }
 
 export async function readPrintSnapshot(client: Client, bookId: string): Promise<PrintSnapshot | null> {
@@ -141,7 +170,7 @@ export async function savePrintEdition(
   const report: EditionReport = {
     book: bookId, version, engine: PRINT_ENGINE_VERSION, snapshot: current, createdAt: new Date().toISOString(),
     pages: count, parentInterior: cover?.sourceEdition ?? null, coverMode: cover?.input.mode ?? null,
-    manuscriptStart, settings, assetHashes, interiorChecks, checks,
+    manuscriptStart, settings, assetHashes, interiorChecks, checks, ...(cover ? { coverCopyVersion:coverCopyVersion(snapshot) } : {}),
     contentVersion: hashFile(canonicalJson({ title: snapshot.book.title, subtitle: snapshot.book.subtitle,
       author: snapshot.book.author_name, sections: snapshot.sections, blocks: snapshot.blocks })),
     settingsVersion: hashFile(canonicalJson(settings)),
@@ -156,6 +185,16 @@ export async function savePrintEdition(
     payload[editionFiles.cover] = full.bytes;
     report.hashes[editionFiles.cover] = hashFile(full.bytes);
   }
+  if (cover?.input.mode === "compose") {
+    payload["sorgenti/fronte"] = cover.input.front;
+    payload["sorgenti/retro"] = cover.input.back;
+    report.hashes["sorgenti/fronte"] = hashFile(cover.input.front);
+    report.hashes["sorgenti/retro"] = hashFile(cover.input.back);
+  }
+  if (cover?.input.mode === "import") {
+    payload["sorgenti/copertina.pdf"] = cover.input.bytes;
+    report.hashes["sorgenti/copertina.pdf"] = hashFile(cover.input.bytes);
+  }
   const reportBytes = new TextEncoder().encode(JSON.stringify(report, null, 2));
   report.hashes[editionFiles.report] = hashFile(reportBytes);
   payload[editionFiles.report] = reportBytes;
@@ -168,7 +207,7 @@ export async function savePrintEdition(
   if (upload.error) throw new Error("Impossibile archiviare privatamente i file di stampa.");
   try {
     const latest = await readPrintSnapshot(client, bookId);
-    if (!latest || snapshotVersion(latest) !== current) {
+    if (!latest || snapshotVersion(latest) !== current || (cover && coverCopyVersion(latest) !== report.coverCopyVersion)) {
       throw new Error("Il libro è cambiato durante la generazione. Rigenera sul contenuto aggiornato.");
     }
     const slug = snapshot.book.title.normalize("NFKD").replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase().slice(0, 64) || "libro";

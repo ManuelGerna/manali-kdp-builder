@@ -1,6 +1,6 @@
 import { physicalPageCount, printSpecs, type PrintConfig } from "./print-specs";
 
-export const KDP_RATES_CHECKED = "2026-11-30";
+export const KDP_RATES_CHECKED = "2026-12-07";
 export const kdpPricingLinks = {
   royalty: "https://kdp.amazon.com/it_IT/help/topic/G201834330",
   cost: "https://kdp.amazon.com/it_IT/help/topic/G201834340",

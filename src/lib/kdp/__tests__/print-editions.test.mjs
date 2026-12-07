@@ -16,7 +16,7 @@ const { generatePrintInterior, mirroredLeft } = load("src/lib/kdp/print-interior
 const { generatePrintCover, validateCoverDimensions } = load("src/lib/kdp/print-cover.ts");
 const { buildPrintSource } = load("src/lib/kdp/print-source.ts");
 const { coverGeometry, gutterMinimum, physicalPageCount, printSpecs } = load("src/lib/kdp/print-specs.ts");
-const { snapshotVersion, hashFile, isCurrentEdition, PRINT_ENGINE_VERSION, savePrintEdition } = load("src/lib/kdp/print-editions.ts");
+const { snapshotVersion, coverCopyVersion, hashFile, isCurrentEdition, PRINT_ENGINE_VERSION, savePrintEdition } = load("src/lib/kdp/print-editions.ts");
 
 const updatedAt = "2026-01-01T00:00:00.000Z";
 const openingLine = "Più luce, l’acqua e le parole “vicine” — sì.";
@@ -166,6 +166,34 @@ test("the automatic title is centered and every enabled index entry resolves to 
       await writeFile(join(dir, "release-b-prova-editoriale.pdf"), edition.bytes);
     }
   } finally { await task.destroy(); }
+});
+
+test("editorial preliminaries and recto chapters print from one snapshot, while cover-only copy leaves the interior current", async () => {
+  const sample = structuredClone(snapshot);
+  sample.book.editorial_print = { hidden:["subtitle"], symbol:assetId, copyright:"Testo dimostrativo copyright",
+    dedication:"Dedica tecnica", chaptersOnNewPage:true, recto:true };
+  sample.editorial = { fields:{ volume:"2",brand:"Marchio dimostrativo",publicationYear:"2026",edition:"1" },
+    seriesName:"Collana di prova",seriesLogo:`data:image/png;base64,${raster.toString("base64")}`,approvedBlurb:"Prima quarta" };
+  const edition = await generatePrintInterior(sample,loadImage);
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const task = getDocument({data:Uint8Array.from(edition.bytes),useSystemFonts:false,isEvalSupported:false});
+  try {
+    const pdf = await task.promise;
+    const text = async physical => (await (await pdf.getPage(physical)).getTextContent()).items.map(item => item.str ?? "").join(" ").replace(/\s+/gu," ").trim();
+    const titlePage = await text(1);
+    for (const fragment of ["Collana di prova","Volume 2","Marchio dimostrativo","2026"]) assert(titlePage.includes(fragment),titlePage);
+    assert(!titlePage.includes(sample.book.subtitle));
+    assert((await text(2)).includes("Testo dimostrativo copyright"));
+    assert((await text(3)).includes("Dedica tecnica"));
+    const chapterIds = new Set(sample.sections.filter(section=>section.section_type==="chapter" && section.include_in_toc).map(section=>section.id));
+    assert(edition.toc.filter(entry=>chapterIds.has(entry.id)).every(entry=>entry.physical%2===1));
+  } finally { await task.destroy(); }
+  const changed = structuredClone(sample);
+  changed.editorial.approvedBlurb = "Quarta aggiornata";
+  assert.equal(snapshotVersion(changed),snapshotVersion(sample));
+  assert.notEqual(coverCopyVersion(changed),coverCopyVersion(sample));
+  changed.editorial.fields.brand = "Marchio aggiornato";
+  assert.notEqual(snapshotVersion(changed),snapshotVersion(sample));
 });
 
 test("presets reflow actual content, newer snapshot invalidates edition, unsupported glyphs and missing images block", async () => {

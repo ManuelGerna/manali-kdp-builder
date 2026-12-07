@@ -1,11 +1,22 @@
 import { degrees, PDFDict, PDFDocument, PDFName, rgb, type RGB } from "pdf-lib";
 import { prepareRaster, type PrintCheck } from "./print-interior";
 import { COVER_BLEED, coverGeometry, SPINE_SAFE, type PrintConfig } from "./print-specs";
-import { embedPrintFamily, printText, wrapPrintText } from "./print-typography";
+import { embedPrintFamily, printText, wrapPrintText, type FontFamily } from "./print-typography";
 
 export type CoverInput =
   | { mode: "import"; bytes: Uint8Array; reviewed: boolean }
   | { mode: "compose"; front: Uint8Array; back: Uint8Array; background: string; ink: string; spine: string; author: string; blurb: string };
+
+function spineTypography(spine: number, font: FontFamily) {
+  const fullHeight = Math.max(...font.map(face => face.font.heightAtSize(1)));
+  return { fullHeight, size: Math.min(11, (spine - 2 * SPINE_SAFE) * 72 / fullHeight) };
+}
+
+export async function coverSpineCanFitText(geometry: ReturnType<typeof coverGeometry>) {
+  if (!geometry.spineTextAllowed) return false;
+  const font = await embedPrintFamily(await PDFDocument.create({updateMetadata:false}),"lora",400);
+  return spineTypography(geometry.spine,font).size >= 7;
+}
 
 function hexColor(value: string): RGB {
   if (!/^#[0-9a-f]{6}$/i.test(value)) throw new Error("Colore non valido.");
@@ -105,10 +116,8 @@ export async function generatePrintCover(config: PrintConfig, pages: number, inp
       const spineText = [input.spine.trim(), input.author.trim()].filter(Boolean).join(" · ");
       if (spineText) {
         if (!geometry.spineTextAllowed) throw new Error("Il testo sul dorso richiede almeno 80 pagine.");
-        const spineWidth = (geometry.spine - 2 * SPINE_SAFE) * 72;
-        const fullHeight = Math.max(...font.map(face => face.font.heightAtSize(1)));
+        const { fullHeight, size } = spineTypography(geometry.spine, font);
         const ascent = Math.max(...font.map(face => face.font.heightAtSize(1, { descender: false })));
-        const size = Math.min(11, spineWidth / fullHeight);
         if (size < 7) throw new Error("Il dorso è troppo sottile per un testo di almeno 7 pt con i margini richiesti.");
         const usableLength = height - 4 * bleed;
         const lines = wrapPrintText(printText(spineText), font, font, size, usableLength);

@@ -173,7 +173,7 @@ export async function moveEditorialTextAction(form: FormData) {
   return run(form, ({ blocks, map }) => {
     const direction = field(form, "direction"); const id = field(form, "block_id");
     if (field(form, "placement") === "true") return { operation: "reorder", order: planEditorialTextPlacement(blocks, id, optional(form, "subsection_id"), map) };
-    if (direction !== "up" && direction !== "down") throw new Error("Spostamento non valido.");
+    if (direction !== "up" && direction !== "down" && direction !== "first" && direction !== "last") throw new Error("Spostamento non valido.");
     return { operation: "reorder", order: planEditorialTextMove(blocks, id, direction, map) };
   }, "block_reordered");
 }

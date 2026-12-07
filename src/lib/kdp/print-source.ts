@@ -6,6 +6,7 @@ import { EDITORIAL_TEXT_V2_KEY, literalParagraph, readEditorialSectionText } fro
 import type { EditorialTextGroupRead, LiteralInline } from "@/lib/kdp/editorial-text-v2";
 import type { KdpSectionBlock } from "@/lib/kdp/section-blocks";
 import type { Json } from "@/types/database";
+import { readEditorialPrint } from "./editorial-details";
 
 export type PrintOptions = { preset: "classic" | "ornamental" | "essential"; ornaments: boolean; tocLevel: 0 | 1 | 2 };
 export type PrintSnapshot = {
@@ -15,13 +16,14 @@ export type PrintSnapshot = {
   blocks: KdpSectionBlock[];
   assets: KdpAsset[];
   importProject?: Parameters<typeof bootstrapEditorialMaps>[2] | null;
+  editorial?: { fields: Record<string,string>; seriesName: string | null; seriesLogo: string | null; approvedBlurb?: string | null };
 };
 
 export type PrintItem =
   | { kind: "heading"; id: string; level: 1 | 2; text: string; toc: boolean }
-  | { kind: "text"; content: LiteralInline[] }
+  | { kind: "text"; content: LiteralInline[]; style?: "quote" | "editorial" }
   | { kind: "separator" }
-  | { kind: "break"; blank?: boolean }
+  | { kind: "break"; blank?: boolean; recto?: boolean }
   | { kind: "image"; id: string; assetId: string | null; fraction: number; align: string; fullPage: boolean };
 
 export function printOptions(value: unknown): PrintOptions {
@@ -35,6 +37,7 @@ export function printOptions(value: unknown): PrintOptions {
 }
 
 export function buildPrintSource(snapshot: PrintSnapshot) {
+  const editorialPrint = readEditorialPrint(snapshot.book.editorial_print);
   const sections = [...snapshot.sections].sort((a, b) => a.sort_order - b.sort_order ||
     a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
   const rowsBySection = new Map<string, KdpSectionBlock[]>();
@@ -56,20 +59,22 @@ export function buildPrintSource(snapshot: PrintSnapshot) {
   const front: PrintItem[] = [];
   const printableAssets = new Set(snapshot.assets.filter(asset => ["uploaded", "approved"].includes(asset.status)).map(asset => asset.id));
   let output = items;
-  const appendParagraph = (content: LiteralInline[]) => {
+  const appendParagraph = (content: LiteralInline[], style?: "quote" | "editorial") => {
     // The manuscript uses U+2E3B as a standalone rule. The print fonts lack
     // this glyph, so draw it as a rule while keeping the source text intact.
     const literal = content.map(run => run.type === "text" ? run.text : "\n").join("").trim();
-    output.push(literal === "⸻" ? { kind: "separator" } : { kind: "text", content });
+    output.push(literal === "⸻" ? { kind: "separator" } : { kind: "text", content, ...(style ? { style } : {}) });
   };
-  const paragraph = (value: string | null, bold = false) => {
+  const paragraph = (value: string | null, bold = false, style?: "quote" | "editorial") => {
     if (value !== null && value !== "") {
-      appendParagraph(literalParagraph(value, null, bold ? "title" : "body").content ?? []);
+      appendParagraph(literalParagraph(value, null, bold ? "title" : "body").content ?? [], style);
     }
   };
   const heading = (id: string, text: string | null, level: 1 | 2, toc: boolean) => {
     if (text) output.push({ kind: "heading", id, level, text, toc });
   };
+  const blockStyle = (block?: KdpSectionBlock) => block?.block_type === "quote" ? "quote" :
+    block && (["ritual","manifestation","crystal_profile"].includes(block.block_type) || block.layout_preset === "crystal_profile") ? "editorial" : undefined;
   function appendBlock(block: KdpSectionBlock) {
     if (block.print_visibility !== "print") return;
     switch (block.block_type) {
@@ -96,7 +101,7 @@ export function buildPrintSource(snapshot: PrintSnapshot) {
         return;
       default:
         paragraph(block.title, true);
-        paragraph(block.body);
+        paragraph(block.body, false, blockStyle(block));
     }
   }
   function appendGroup(group: EditorialTextGroupRead, fallbackBody: string | null, rows: KdpSectionBlock[]) {
@@ -115,7 +120,7 @@ export function buildPrintSource(snapshot: PrintSnapshot) {
         for (const p of node.doc.content) {
           const row = p.attrs.sourceId ? source.get(p.attrs.sourceId) : undefined;
           if (p.attrs.visibility === "print" && (!row || row.print_visibility === "print")) {
-            appendParagraph(p.content ?? []);
+            appendParagraph(p.content ?? [], blockStyle(row));
           }
         }
       }
@@ -130,7 +135,10 @@ export function buildPrintSource(snapshot: PrintSnapshot) {
       output.push({ kind: "break", blank: true });
       continue;
     }
-    if (section.page_break_before) output.push({ kind: "break" });
+    const chapter = section.section_type === "chapter";
+    if (section.page_break_before || (chapter && (editorialPrint.chaptersOnNewPage || editorialPrint.recto))) {
+      output.push({ kind: "break", ...(chapter && editorialPrint.recto ? { recto: true } : {}) });
+    }
     heading(section.id, section.title ?? (section.section_type === "introduction" ? "Introduzione" : null), 1, !isFront && section.include_in_toc);
     paragraph(section.subtitle, true);
     const originalMap = importedMaps?.get(section.id);

@@ -144,7 +144,6 @@ export default async function BookSettingsPage({
           {settings ? (
             <SettingsForm
               bookId={book.id}
-              bookVisibility={book.visibility}
               settings={settings}
             />
           ) : (

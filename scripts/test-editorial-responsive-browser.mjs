@@ -22,6 +22,7 @@ const browser = await (engine === "webkit" ? webkit : chromium).launch({
 const routes = {
   dashboard: "/dashboard",
   libreria: "/libri",
+  collane: "/collane",
   panoramica: "/libri/" + book,
   dati: "/libri/" + book + "/dati-editoriali",
   contenuti: "/libri/" + book + "/contenuti",
@@ -55,6 +56,9 @@ try {
       assert.equal(new URL(page.url()).pathname, routes[name], name);
       await page.locator("main h1").waitFor();
       await settlePrefetch();
+      if (stage === "after" && ["stampa","copertina"].includes(name) && await page.locator("#anteprima-stampa").count()) {
+        await page.locator(".print-preview-scroll canvas").first().waitFor();
+      }
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       if (overflow > 1) failures.push({ name, width, overflow });
       if (stage === "after" && routes[name].startsWith("/libri/")) {

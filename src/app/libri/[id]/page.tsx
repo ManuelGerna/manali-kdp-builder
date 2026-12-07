@@ -120,6 +120,10 @@ export default async function BookDetailPage({ params }: { params: Promise<{ id:
       <section className="book-overview-hero" aria-label="Dati del libro">
         <div>
           <p>{book.author_name}</p>
+          {commercial?.metadata.values.series && <p>
+            {book.series_id ? <Link href={`/collane?id=${book.series_id}`}>{commercial.metadata.values.series}</Link> : commercial.metadata.values.series}
+            {commercial.metadata.values.volume ? ` · Volume ${commercial.metadata.values.volume}` : ""}
+          </p>}
           <div className="book-card-badges">
             <StatusPill status={status} />
             <BookVisibilityBadge visibility={book.visibility} />

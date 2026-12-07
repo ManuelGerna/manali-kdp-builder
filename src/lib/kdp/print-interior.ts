@@ -4,12 +4,13 @@ import type { LiteralInline } from "@/lib/kdp/editorial-text-v2";
 import { buildPrintSource, printOptions, type PrintItem, type PrintSnapshot } from "./print-source";
 import { gutterMinimum, physicalPageCount, printSpecs } from "./print-specs";
 import { embedPrintFamily, printText, wrapPrintText, type FontFamily, type PrintLine } from "./print-typography";
+import { publicationYear, readEditorialPrint, type TitleElement } from "./editorial-details";
 
 export type PrintCheck = { name: string; state: "passed" | "warning" | "failed" | "not_checked"; detail: string };
 export type LoadedImage = { bytes: Uint8Array; hash: string };
 type Image = { pdf: PDFImage; color: boolean };
 type Picture = { image: Image; width: number; height: number };
-type Text = { lines: PrintLine[]; size: number; step: number; gap: number };
+type Text = { lines: PrintLine[]; size: number; step: number; gap: number; indent?: number };
 type Page = { commands: Command[]; blank?: boolean };
 type Command =
   | { kind: "line"; line: PrintLine; size: number; x: number; y: number }
@@ -60,21 +61,22 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
     embedPrintFamily(pdf, "cormorant-garamond", 700),
   ]);
   const { front, items } = buildPrintSource(snapshot);
+  const editorial = readEditorialPrint(book.editorial_print);
+  const fields = snapshot.editorial?.fields ?? {};
+  const shows = (element: TitleElement) => !editorial.hidden.includes(element);
   if (!items.some(item => item.kind === "text" && item.content.some(run => run.type === "text" && run.text.trim()))) {
     throw new Error("Nessun testo stampabile nel manoscritto.");
   }
   const automaticTitle = !front.length;
-  if (automaticTitle) {
-    front.push({ kind: "heading", id: "title", level: 1, text: book.title, toc: false });
-    for (const field of [book.subtitle, book.author_name]) if (field) front.push({ kind: "text", content: printText(field) });
-  }
+  const titleAsset: PrintItem[] = automaticTitle && shows("symbol") && editorial.symbol
+    ? [{kind:"image", id:"automatic-title-symbol", assetId:editorial.symbol, fraction:0.36, align:"center", fullPage:false}] : [];
   const checks: PrintCheck[] = [];
   const imageHashes: Record<string, string> = {};
   const pictures = new Map<string, Picture>();
   const assetById = new Map(snapshot.assets.map(asset => [asset.id, asset]));
   const loadedImages = new Map<string, Image>();
   let color = false;
-  for (const item of [...front, ...items]) {
+  for (const item of [...front, ...items, ...titleAsset]) {
     if (item.kind !== "image") continue;
     const asset = item.assetId ? assetById.get(item.assetId) : undefined;
     if (!asset?.file_path || !["uploaded", "approved"].includes(asset.status)) {
@@ -88,7 +90,8 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
         loadedImages.set(asset.id, image);
         imageHashes[asset.id] = hash;
       }
-      const scale = Math.min(usableWidth * item.fraction / image.pdf.width, (usableHeight - 15) / image.pdf.height, 1);
+      const maxHeight = item.id === "automatic-title-symbol" ? usableHeight * 0.21 : usableHeight - 15;
+      const scale = Math.min(usableWidth * item.fraction / image.pdf.width, maxHeight / image.pdf.height, 1);
       const picture = { image, width: image.pdf.width * scale, height: image.pdf.height * scale };
       pictures.set(item.id, picture);
       const dpi = Math.floor(72 / scale);
@@ -97,6 +100,17 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
     } catch {
       throw new Error(`Immagine stampabile illeggibile o non accessibile (${item.id}).`);
     }
+  }
+  const logo = automaticTitle && shows("logo") ? snapshot.editorial?.seriesLogo : null;
+  if (logo) {
+    const data = /^data:image\/(?:png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(logo);
+    if (!data || logo.length > 699100) throw new Error("Logo della collana non valido.");
+    const image = await prepareRaster(pdf, Buffer.from(data[1], "base64"));
+    const scale = Math.min(usableWidth * .25 / image.pdf.width, 48 / image.pdf.height, 1);
+    pictures.set("automatic-title-logo", {image,width:image.pdf.width*scale,height:image.pdf.height*scale});
+    const dpi = Math.floor(72 / scale);
+    checks.push({name:"Risoluzione immagine",state:dpi<300?"warning":"passed",detail:`Logo della collana: ${dpi} DPI effettivi`});
+    color ||= image.color;
   }
   if (color && settings.interior_type === "black_and_white") {
     checks.push({ name: "Immagini a colori", state: "warning", detail: "Sono presenti immagini con spazio colore. KDP le stamperà in bianco e nero." });
@@ -110,7 +124,11 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
     ({ lines: wrapPrintText(content, family, strong, number, lineWidth, true), size: number, step, gap });
   const prepared = new Map<PrintItem, Text>();
   for (const item of [...front, ...items]) {
-    if (item.kind === "text") prepared.set(item, makeText(item.content, bodySize, regular, bold, bodyStep, bodyStep * 0.42));
+    if (item.kind === "text") {
+      const indent = item.style === "quote" ? 16 : item.style === "editorial" ? 10 : 0;
+      prepared.set(item, { ...makeText(item.content, bodySize, regular, bold, bodyStep, bodyStep * (indent ? .6 : .42),
+        usableWidth - indent * 2), indent });
+    }
     if (item.kind === "heading") {
       const size = style[item.level - 1];
       prepared.set(item, makeText(printText(item.text), size, heading, heading, size * 1.22, style[2]));
@@ -141,7 +159,7 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
       let count = Math.min(room, remaining);
       if (count === remaining - 1 && count > 1) count--;
       if (!count || (remaining > 1 && count < 2)) { addPage(); continue; }
-      for (const line of text.lines.slice(position, position + count)) drawLine(line, text.size, text.step);
+      for (const line of text.lines.slice(position, position + count)) drawLine(line, text.size, text.step, text.indent);
       position += count;
     }
     cursor = Math.max(bottom, cursor - text.gap);
@@ -175,6 +193,7 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
       switch (item.kind) {
         case "break":
           if (page().commands.length) addPage();
+          if (item.recto && pages.length % 2 === 0) { page().blank = true; addPage(); }
           if (item.blank) { page().blank = true; addPage(); }
           break;
         case "image": {
@@ -214,37 +233,62 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
   function renderAutomaticTitle() {
     const measure = usableWidth * 0.84;
     const titleSize = { classic: 39, ornamental: 45, essential: 35 }[options.preset];
-    const title = makeText(printText(book.title), titleSize, heading, heading, titleSize * 1.12, 12, measure);
-    const subtitle = book.subtitle
-      ? makeText(printText(book.subtitle), 15, regular, bold, 21, 0, measure)
-      : null;
-    const author = makeText(printText(book.author_name), 14, regular, bold, 19, 0, measure);
-    const sizeOf = (text: Text) => text.lines.length * text.step + text.gap;
-    const separation = ornament ? 34 : 24;
-    const groupHeight = sizeOf(title) + (subtitle ? sizeOf(subtitle) : 0) + separation + sizeOf(author);
-    if (groupHeight > usableHeight) {
-      flow(front);
-      return;
+    const group: ({text:Text} | {picture:Picture} | {rule:number})[] = [];
+    function addText(key:TitleElement, value: string | null | undefined, size: number, family: FontFamily) {
+      if (shows(key) && value) group.push({ text:makeText(printText(value),size,family,family,size*1.22,0,measure) });
     }
-
-    cursor -= (usableHeight - groupHeight) * 0.43;
-    const centered = (text: Text) => {
-      for (const line of text.lines) drawLine(line, text.size, text.step, (usableWidth - line.width) / 2);
-      cursor -= text.gap;
-    };
-    centered(title);
-    if (subtitle) centered(subtitle);
-    if (ornament) {
-      const width = options.preset === "ornamental" ? 64 : 36;
-      page().commands.push({ kind: "rule", x: left() + (usableWidth - width) / 2, y: cursor - separation / 2, width });
+    function addPicture(key:string) {
+      const picture = pictures.get(key);
+      if (picture) group.push({picture});
     }
-    cursor -= separation;
-    centered(author);
+    addText("series",snapshot.editorial?.seriesName || fields.series,13,bold);
+    addText("volume",fields.volume ? `Volume ${fields.volume}` : "",12,regular);
+    addPicture("automatic-title-symbol");
+    addText("title",book.title,titleSize,heading);
+    addText("subtitle",book.subtitle,15,regular);
+    if (ornament && group.length && shows("author") && book.author_name) group.push({rule:options.preset === "ornamental" ? 64 : 36});
+    addText("author",book.author_name,14,regular);
+    addPicture("automatic-title-logo");
+    addText("brand",fields.brand,12,regular);
+    addText("year",publicationYear(fields),11,regular);
+    const gap = 9;
+    const total = group.reduce((sum,node) => sum + ("text" in node ? node.text.lines.length*node.text.step :
+      "picture" in node ? node.picture.height : 3), Math.max(0,group.length - 1)*gap);
+    if (total > usableHeight) throw new Error("Il frontespizio supera la gabbia. Riduci il testo o nascondi alcuni elementi.");
+    cursor -= (usableHeight - total)*0.43;
+    for (const node of group) {
+      if ("text" in node) {
+        for (const line of node.text.lines) drawLine(line,node.text.size,node.text.step,(usableWidth-line.width)/2);
+      } else if ("picture" in node) {
+        page().commands.push({kind:"image",picture:node.picture,x:left()+(usableWidth-node.picture.width)/2,y:cursor-node.picture.height});
+        cursor -= node.picture.height;
+      } else {
+        page().commands.push({kind:"rule",x:left()+(usableWidth-node.rule)/2,y:cursor-1.5,width:node.rule});
+        cursor -= 3;
+      }
+      cursor -= gap;
+    }
   }
   if (automaticTitle) renderAutomaticTitle();
   else flow(front);
+  if (editorial.copyright) {
+    if (page().commands.length || page().blank) addPage();
+    paragraph(makeText(printText("Copyright"),21,heading,heading,25,12));
+    for (const value of [book.title,book.author_name,fields.contributors,fields.brand,fields.imprint,publicationYear(fields),
+      fields.edition && `Edizione ${fields.edition}`,fields.isbn && `ISBN ${fields.isbn}`,editorial.copyright].filter(Boolean)) {
+      paragraph(makeText(printText(value),bodySize,regular,bold,bodyStep,7));
+    }
+  }
+  if (editorial.dedication) {
+    if (page().commands.length || page().blank) addPage();
+    const dedication = makeText(printText(editorial.dedication),bodySize,regular,bold,bodyStep,0,usableWidth*.8);
+    const needed = dedication.lines.length * dedication.step;
+    if (needed > usableHeight) throw new Error("La dedica supera la gabbia di una pagina.");
+    cursor -= (usableHeight - needed)*.43;
+    for (const line of dedication.lines) drawLine(line,dedication.size,dedication.step,(usableWidth-line.width)/2);
+  }
   if (!page().commands.length && !page().blank && pages.length > 1) pages.pop();
-  const frontMatter = pages.slice();
+  const frontMatter = pages.filter(plan => plan.blank || plan.commands.length);
   const tocName = makeText(printText("Indice"), 25, heading, heading, 31, 14);
   function renderIndex(labels: string[]) {
     if (!toc.length) return;

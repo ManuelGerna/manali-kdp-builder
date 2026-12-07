@@ -96,12 +96,16 @@ export function planEditorialTextPlacement<T extends EditorialBlockLike>(blocks:
   return [...h.openingBlocks, ...h.subsections.flatMap(s => [s.marker, ...s.blocks])].map(b => b.id);
 }
 
-export function planEditorialTextMove<T extends EditorialBlockLike>(blocks: T[], id: string, direction: "up" | "down", map: EditorialMap): string[] {
+export function planEditorialTextMove<T extends EditorialBlockLike>(blocks: T[], id: string, direction: "up" | "down" | "first" | "last", map: EditorialMap): string[] {
   const h = buildEditorialBlockHierarchy(blocks, map);
   const siblings = [h.openingBlocks, ...h.subsections.map(s => s.blocks)].find(g => g.some(b => b.id === id));
   if (!siblings) throw new Error("Testo non trovato.");
-  const index = siblings.findIndex(b => b.id === id); const target = index + (direction === "up" ? -1 : 1);
-  if (siblings[target]) [siblings[index], siblings[target]] = [siblings[target], siblings[index]];
+  const index = siblings.findIndex(b => b.id === id);
+  const target = direction === "first" ? 0 : direction === "last" ? siblings.length - 1 : index + (direction === "up" ? -1 : 1);
+  if (target !== index && siblings[target]) {
+    const [moved] = siblings.splice(index, 1);
+    siblings.splice(target, 0, moved);
+  }
   return [...h.openingBlocks, ...h.subsections.flatMap(s => [s.marker, ...s.blocks])].map(b => b.id);
 }
 

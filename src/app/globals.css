@@ -3585,17 +3585,21 @@ body { background: var(--canvas); }
   min-width: 0;
 }
 
+.print-workspace { grid-template-columns: minmax(0, 1fr); }
 .print-workspace .panel { min-width: 0; align-content: start; }
 .print-fieldset { margin: 0; padding: 0; border: 0; }
 .print-fieldset > .button { justify-self: start; }
 .print-preview-controls label { display: inline-flex; align-items: center; gap: 6px; }
 .print-preview-controls input[type="number"] { width: 5em; }
 .print-preview-controls :is(input, select) { accent-color: var(--brand); }
+.print-preview { min-width: 0; max-width: 100%; }
 .print-preview-scroll {
   display: flex;
   align-items: flex-start;
   gap: 12px;
   overflow: auto;
+  min-width: 0;
+  max-width: 100%;
   padding: 16px;
   background: var(--surface-muted);
   border: 1px solid var(--line);

@@ -36,12 +36,15 @@ export const priceFields = [
   choice("expanded", "Distribuzione estesa", ["No", "Sì, se ammessa in KDP"]),
 ];
 export const supplementalFields = [
+  field("brand", "Marchio editoriale"), field("publicationYear", "Anno di pubblicazione", 4),
   field("blurb", "Testo della quarta", 1800, { multiline: true }),
   field("positioning", "Posizionamento commerciale", 600, { multiline: true }),
   field("marketNotes", "Note manuali su concorrenti ed evidenze", 1800, { multiline: true }),
 ];
 export const allFields = [...detailFields, ...printFields, ...priceFields, ...supplementalFields];
 export const bookIdentityFields = ["title", "subtitle", "author"] as const;
+export const editorialMetadataFields = ["series", "volume", "contributors", "brand", "edition", "publicationYear", "isbnMode", "isbn", "imprint"] as const;
+export const centralizedFields: readonly string[] = [...bookIdentityFields, "language", ...editorialMetadataFields];
 export const commercialKeys = ["title", "subtitle", "description", "audience", "price", ...categoryKeys, ...keywordKeys, "blurb", "positioning"];
 export const publicationStatuses = {
   preparing: "Da preparare", ready: "Pronto per invio", submitted: "Inviato a KDP", review: "In revisione Amazon",
@@ -127,6 +130,7 @@ export function validateMetadata(input: unknown): Metadata {
   }
   if (fields.isbn && !validIsbn(fields.isbn)) throw new Error("ISBN-13 o cifra di controllo non validi.");
   if (fields.publicationDate && !isIsoDate(fields.publicationDate)) throw new Error("Data di pubblicazione non valida.");
+  if (fields.publicationYear && !/^[1-9]\d{3}$/.test(fields.publicationYear)) throw new Error("Inserisci un anno di pubblicazione di quattro cifre.");
   if (fields.price && (kdpDecimal(fields.price) ?? 0) <= 0) throw new Error("Inserisci un prezzo di listino positivo.");
   if (fields.printCost && (kdpDecimal(fields.printCost) ?? 0) <= 0) throw new Error("Inserisci un costo stampa positivo.");
   return { values: fields, approved: [...new Set(input.approved.filter((key): key is string =>

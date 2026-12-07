@@ -5,8 +5,9 @@ import { Card } from "@/components/ui/card";
 import { EditionForm, ExternalCoverInput } from "./edition-controls";
 import { PdfPreview } from "./pdf-preview";
 import { coverGeometry, printSpecs } from "@/lib/kdp/print-specs";
+import { coverSpineCanFitText } from "@/lib/kdp/print-cover";
 import { printOptions } from "@/lib/kdp/print-source";
-import { EDITION_HISTORY_SIZE, editionReport, isCurrentEdition, readEditions, readPrintSnapshot, snapshotVersion } from "@/lib/kdp/print-editions";
+import { EDITION_HISTORY_SIZE, coverCopyVersion, editionReport, isCurrentEdition, readEditions, readPrintSnapshot, snapshotVersion } from "@/lib/kdp/print-editions";
 import { createClient, hasSupabaseServerConfig } from "@/lib/supabase/server";
 
 const stateLabels = { passed: "Superato", warning: "Avviso", failed: "Errore bloccante", not_checked: "Non verificato" };
@@ -37,7 +38,7 @@ export async function PrintWorkspace({ id, cover = false, history }: { id: strin
     ]);
     const mapEdition = (rows: typeof latestRows) => rows.slice(0, EDITION_HISTORY_SIZE).flatMap(row => {
       const report = editionReport(row);
-      return report ? [{ row, report, current: isCurrentEdition(report, key) }] : [];
+      return report ? [{ row, report, current: isCurrentEdition(report, key, cover ? coverCopyVersion(snapshot) : undefined) }] : [];
     });
     const editions = mapEdition(latestRows);
     const historyRows = olderRows ?? latestRows;
@@ -57,6 +58,7 @@ export async function PrintWorkspace({ id, cover = false, history }: { id: strin
       }
     } catch (error) { unsupported = (error as Error).message; }
     const geometry = latest && !unsupported ? coverGeometry(config, latest.report.pages) : undefined;
+    const showSpine = cover && geometry ? await coverSpineCanFitText(geometry) : false;
     const file = (version: string, kind: string, preview = false) => `${base}/stampa/file?version=${version}&file=${kind}${preview ? "&preview=1" : ""}`;
     const active = cover ? coverEdition : latest;
     const previewSrc = active ? file(active.row.id, cover ? "cover" : "interior", true) : undefined;
@@ -100,7 +102,7 @@ export async function PrintWorkspace({ id, cover = false, history }: { id: strin
             <div className="grid two">
               <Card title="Dimensioni richieste">
                 <p>{geometry.width.toFixed(5)} × {geometry.height.toFixed(3)}″ · dorso {geometry.spine.toFixed(5)}″ · {latest.report.pages} pagine fisiche</p>
-                <p className="page-copy">Bleed copertina 0,125″ per lato. {geometry.spineTextAllowed ? "Dorso con testo se lo spazio effettivo lo consente." : "Dorso senza testo."}</p>
+                <p className="page-copy">Bleed copertina 0,125″ per lato. {showSpine ? "Dorso con spazio per il testo." : "Dorso senza spazio sufficiente per il testo."}</p>
                 <a className="secondary-button" href="https://kdp.amazon.com/cover-calculator" target="_blank" rel="noreferrer">Calcolatore Amazon KDP</a>
               </Card>
               <Card title="Importa PDF completo">
@@ -119,11 +121,12 @@ export async function PrintWorkspace({ id, cover = false, history }: { id: strin
                     <label className="field"><span>Sfondo e dorso</span><input name="background" defaultValue="#302038" type="color" /></label>
                     <label className="field"><span>Colore del testo</span><input name="ink" defaultValue="#ffffff" type="color" /></label>
                   </div>
-                  {geometry.spineTextAllowed ? <>
-                    <label className="field"><span>Titolo sul dorso</span><input name="spine" maxLength={160} /></label>
-                    <label className="field"><span>Autore sul dorso</span><input name="author" maxLength={100} /></label>
+                  {showSpine ? <>
+                    <label className="field"><span>Titolo sul dorso</span><input name="spine" maxLength={160} defaultValue={snapshot.book.title.slice(0,160)} /></label>
+                    <label className="field"><span>Autore sul dorso</span><input name="author" maxLength={100} defaultValue={snapshot.book.author_name.slice(0,100)} /></label>
                   </> : null}
-                  <label className="field"><span>Testo facoltativo della quarta</span><textarea name="blurb" maxLength={4000} /></label>
+                  <label className="field"><span>Testo facoltativo della quarta</span><textarea name="blurb" maxLength={4000} defaultValue={snapshot.editorial?.approvedBlurb ?? ""} /></label>
+                  <Link href={`${base}/kdp`}>Verifica la quarta approvata in SEO e metadati</Link>
                 </EditionForm>
               </Card>
             </div>
