@@ -185,7 +185,7 @@ export async function updateEditorialBlockAction(_state: SectionFormState, form:
   redirect(path(form, undefined, "block_updated"));
 }
 
-export async function saveEditorialImageAction(form: FormData) {
+async function saveEditorialImage(form: FormData) {
   let error: string | undefined;
   let pending: { client: Context["client"]; bookId: string; assetId: string } | undefined;
   try {
@@ -266,15 +266,33 @@ export async function saveEditorialImageAction(form: FormData) {
     }
     pending = undefined;
     refresh(c.bookId);
-    if (!await cleanupEditorialImages(c.client, c.bookId)) throw new Error("Immagine salvata. Pulizia Storage in attesa, ritentata alla prossima apertura.");
+    if (!await cleanupEditorialImages(c.client, c.bookId)) {
+      return { warning: "Immagine salvata. Pulizia Storage in attesa, ritentata alla prossima apertura." };
+    }
   } catch (cause) {
     error = cause instanceof Error ? cause.message : editorialRpcError(null);
     if (pending) {
       // Never discard the ledger before Storage confirms deletion.
-      const marked = await pending.client.from("kdp_assets").update({ prompt: "editorial-image-v1:garbage" })
-        .eq("book_id", pending.bookId).eq("id", pending.assetId).eq("prompt", "editorial-image-v1:pending");
-      if (marked.error || !await cleanupEditorialImages(pending.client, pending.bookId)) error += " File tracciato per la pulizia Storage.";
+      try {
+        const marked = await pending.client.from("kdp_assets").update({ prompt: "editorial-image-v1:garbage" })
+          .eq("book_id", pending.bookId).eq("id", pending.assetId).eq("prompt", "editorial-image-v1:pending");
+        if (marked.error || !await cleanupEditorialImages(pending.client, pending.bookId)) error += " File tracciato per la pulizia Storage.";
+      } catch {
+        error += " File tracciato per la pulizia Storage.";
+      }
     }
   }
-  redirect(path(form, error, "image_saved"));
+  return { error };
+}
+
+export async function uploadEditorialImageAction(form: FormData) {
+  if (!["add_image", "replace_image"].includes(field(form, "operation"))) {
+    return { error: "Operazione immagine non valida." };
+  }
+  return saveEditorialImage(form);
+}
+
+export async function saveEditorialImageAction(form: FormData) {
+  const { error, warning } = await saveEditorialImage(form);
+  redirect(path(form, error ?? warning, "image_saved"));
 }

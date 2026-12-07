@@ -1,16 +1,17 @@
 "use client";
 
 import { useFormStatus } from "react-dom";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { EditorialRevisionInput } from "./editorial-disclosure";
-import { saveEditorialImageAction, deleteEditorialTextAction, moveEditorialTextAction } from "./editorial-actions";
+import { saveEditorialImageAction, uploadEditorialImageAction, deleteEditorialTextAction, moveEditorialTextAction } from "./editorial-actions";
 import { editorialImageStyle } from "@/lib/kdp/editorial-images";
 import type { KdpSectionBlock } from "@/lib/kdp/section-blocks";
 import { readImagePlacement } from "@/lib/kdp/editorial-image-placement";
 
-function Submit({ children, primary = false }: { children: React.ReactNode; primary?: boolean }) {
+function Submit({ children, primary = false, uploading = false }: { children: React.ReactNode; primary?: boolean; uploading?: boolean }) {
   const { pending } = useFormStatus();
-  return <button className={primary ? "button editorial-image-submit" : "ghost-button"} disabled={pending}>{pending ? "Attendi…" : children}</button>;
+  const busy = pending || uploading;
+  return <button className={primary ? "button editorial-image-submit" : "ghost-button"} disabled={busy}>{busy ? "Attendi…" : children}</button>;
 }
 function Identity({ bookId, sectionId, blockId, subsectionId }: { bookId: string; sectionId: string; blockId?: string; subsectionId?: string }) {
   return <><EditorialRevisionInput /><input type="hidden" name="book_id" value={bookId} /><input type="hidden" name="section_id" value={sectionId} />
@@ -24,23 +25,47 @@ export function EditorialImageForm({ bookId, sectionId, subsectionId, block, sty
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const [uploading, startUpload] = useTransition();
   useEffect(() => {
     if (!file) { setPreview(null); return; }
     const url = URL.createObjectURL(file); setPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [file]);
-  return <form action={saveEditorialImageAction} className="form-grid editorial-image-form" onReset={() => { setFile(null); setError(""); }}>
+  function submitUpload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (uploading) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    setError("");
+    setStatus("");
+    startUpload(async () => {
+      try {
+        const result = await uploadEditorialImageAction(data);
+        if (result.error) {
+          setError(result.error);
+          return;
+        }
+        form.reset();
+        setStatus(result.warning ?? "Immagine salvata.");
+      } catch {
+        setError("Caricamento non confermato. Aggiorna la pagina per verificarne l’esito prima di riprovare.");
+      }
+    });
+  }
+  return <form action={saveEditorialImageAction} onSubmit={styleOnly ? undefined : submitUpload} className="form-grid editorial-image-form" onReset={() => { setFile(null); setError(""); setStatus(""); }}>
     <Identity {...{ bookId, sectionId, subsectionId }} blockId={block?.id} />
     {v2 && <><input type="hidden" name="image_v2" value="true" /><input type="hidden" name="scope" value={chapter ? "chapter" : placement?.scope ?? "group"} /></>}
     <input type="hidden" name="operation" value={styleOnly ? "style_image" : block ? "replace_image" : "add_image"} />
-    {!styleOnly && <><label className="editorial-image-picker">Seleziona immagine<input name="image" type="file" accept="image/png,image/jpeg" required onChange={event => {
+    {!styleOnly && <><label className="editorial-image-picker">Seleziona immagine<input name="image" type="file" accept="image/png,image/jpeg" required disabled={uploading} onChange={event => {
       const input = event.currentTarget;
       const selected = input.files?.[0];
       const message = selected && (!selected.size || selected.size > 3 * 1024 * 1024 || !["image/png", "image/jpeg"].includes(selected.type)) ? "Scegli un PNG/JPG fino a 3 MB." : "";
-      input.setCustomValidity(message); setError(message); setFile(!message && selected ? selected : null);
+      input.setCustomValidity(message); setError(message); setStatus(""); setFile(!message && selected ? selected : null);
       input.reportValidity();
     }} /><span className="editorial-image-help">PNG o JPG · massimo 3 MB</span></label>
       {error && <p role="alert">{error}</p>}
+      {status && <p role="status">{status}</p>}
       {preview && <figure className="editorial-image-upload-preview">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={preview} alt="Anteprima prima del caricamento" /><figcaption>{file?.name}</figcaption></figure>}
@@ -49,7 +74,7 @@ export function EditorialImageForm({ bookId, sectionId, subsectionId, block, sty
     {v2 && (block || chapter) && <input type="hidden" name="edge" value={placement?.edge ?? "after"} />}
     <label>Dimensione<select name="size" defaultValue={style.size}><option value="small">Piccola</option><option value="medium">Media</option><option value="text">Larghezza testo</option></select></label>
     <label>Allineamento<select name="align" defaultValue={style.align}><option value="left">Sinistra</option><option value="center">Centro</option><option value="right">Destra</option></select></label>
-    <Submit primary>{styleOnly ? "Salva formato" : block ? "Sostituisci immagine" : "Carica immagine"}</Submit>
+    <Submit primary uploading={uploading}>{styleOnly ? "Salva formato" : block ? "Sostituisci immagine" : "Carica immagine"}</Submit>
   </form>;
 }
 export function EditorialImageNode({ block, url, alt, canMoveUp, canMoveDown, anchorPrefix = "", v2 = false, destinations = [] }: {
