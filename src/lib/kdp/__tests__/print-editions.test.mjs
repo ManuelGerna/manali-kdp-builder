@@ -123,6 +123,51 @@ test("interior PDF writes embedded fonts, real image, valid page boxes, and a co
   }
 });
 
+test("the automatic title is centered and every enabled index entry resolves to the printed heading", async () => {
+  const sample = structuredClone(snapshot);
+  const introduction = sample.sections.find(section => section.section_type === "introduction");
+  assert(introduction);
+  introduction.include_in_toc = true;
+  const headings = new Map(buildPrintSource(sample).items
+    .filter(item => item.kind === "heading")
+    .map(item => [item.id, item.text]));
+  const edition = await generatePrintInterior(sample, loadImage);
+  assert(edition.toc.some(item => item.id === introduction.id));
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const task = getDocument({ data: Uint8Array.from(edition.bytes), useSystemFonts: false, isEvalSupported: false });
+  try {
+    const pdf = await task.promise;
+    const first = (await (await pdf.getPage(1)).getTextContent()).items;
+    const title = first.find(item => "str" in item && item.str.includes("ARIETE"));
+    assert(title && title.transform[4] > 72 && title.transform[5] < 480, "title positioned in the central area of the page");
+    const printedLabels = [];
+    for (let physical = 2; physical < edition.manuscriptStart; physical++) {
+      const page = await pdf.getPage(physical);
+      const rightColumn = page.getViewport({ scale: 1 }).width * 0.75;
+      const content = await page.getTextContent();
+      printedLabels.push(...content.items
+        .filter(item => "str" in item && item.transform[4] > rightColumn && /^\d+$/.test(item.str))
+        .map(item => item.str));
+    }
+    assert.deepEqual(printedLabels, edition.toc.map(entry => entry.label));
+    const normalize = text => text.replace(/\s+/gu, "");
+    const pageText = new Map();
+    for (const entry of edition.toc) {
+      if (!pageText.has(entry.physical)) {
+        const page = await pdf.getPage(entry.physical);
+        pageText.set(entry.physical, normalize((await page.getTextContent()).items.map(item => item.str ?? "").join("")));
+      }
+      assert(pageText.get(entry.physical).includes(normalize(headings.get(entry.id))), `heading on physical page ${entry.physical}`);
+      assert.equal(Number(entry.label), entry.physical - edition.manuscriptStart + 1);
+    }
+    if (process.env.KDP_RELEASE_B_PDF === "1") {
+      const dir = join(process.cwd(), "output", "pdf");
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "release-b-prova-editoriale.pdf"), edition.bytes);
+    }
+  } finally { await task.destroy(); }
+});
+
 test("presets reflow actual content, newer snapshot invalidates edition, unsupported glyphs and missing images block", async () => {
   const version = snapshotVersion(snapshot);
   const report = { snapshot: version, engine: PRINT_ENGINE_VERSION };

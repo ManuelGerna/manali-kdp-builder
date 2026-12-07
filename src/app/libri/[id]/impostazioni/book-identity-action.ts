@@ -30,7 +30,7 @@ export async function updateBookIdentityAction(state: { message: string; success
     const receipt = result.data as { updated_at?: string; metadata_revision?: number };
     if (!receipt.updated_at || !Number.isInteger(receipt.metadata_revision)) return { ...state, success: false, message: "Salvataggio non confermato. Ricarica e verifica." };
     const bookPath = `/libri/${id}`;
-    const bookPages = ["impostazioni", "contenuti", "anteprima", "copertina", "stampa", "kdp", "pubblicazione", "validazione"];
+    const bookPages = ["dati-editoriali", "impostazioni", "contenuti", "anteprima", "copertina", "stampa", "kdp", "pubblicazione", "validazione"];
     for (const path of ["/libri", "/dashboard", "/pubblicazioni", bookPath, ...bookPages.map(page => `${bookPath}/${page}`)]) {
       revalidatePath(path);
     }

@@ -63,7 +63,8 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
   if (!items.some(item => item.kind === "text" && item.content.some(run => run.type === "text" && run.text.trim()))) {
     throw new Error("Nessun testo stampabile nel manoscritto.");
   }
-  if (!front.length) {
+  const automaticTitle = !front.length;
+  if (automaticTitle) {
     front.push({ kind: "heading", id: "title", level: 1, text: book.title, toc: false });
     for (const field of [book.subtitle, book.author_name]) if (field) front.push({ kind: "text", content: printText(field) });
   }
@@ -210,7 +211,38 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
     }
   }
   addPage();
-  flow(front);
+  function renderAutomaticTitle() {
+    const measure = usableWidth * 0.84;
+    const titleSize = { classic: 39, ornamental: 45, essential: 35 }[options.preset];
+    const title = makeText(printText(book.title), titleSize, heading, heading, titleSize * 1.12, 12, measure);
+    const subtitle = book.subtitle
+      ? makeText(printText(book.subtitle), 15, regular, bold, 21, 0, measure)
+      : null;
+    const author = makeText(printText(book.author_name), 14, regular, bold, 19, 0, measure);
+    const sizeOf = (text: Text) => text.lines.length * text.step + text.gap;
+    const separation = ornament ? 34 : 24;
+    const groupHeight = sizeOf(title) + (subtitle ? sizeOf(subtitle) : 0) + separation + sizeOf(author);
+    if (groupHeight > usableHeight) {
+      flow(front);
+      return;
+    }
+
+    cursor -= (usableHeight - groupHeight) * 0.43;
+    const centered = (text: Text) => {
+      for (const line of text.lines) drawLine(line, text.size, text.step, (usableWidth - line.width) / 2);
+      cursor -= text.gap;
+    };
+    centered(title);
+    if (subtitle) centered(subtitle);
+    if (ornament) {
+      const width = options.preset === "ornamental" ? 64 : 36;
+      page().commands.push({ kind: "rule", x: left() + (usableWidth - width) / 2, y: cursor - separation / 2, width });
+    }
+    cursor -= separation;
+    centered(author);
+  }
+  if (automaticTitle) renderAutomaticTitle();
+  else flow(front);
   if (!page().commands.length && !page().blank && pages.length > 1) pages.pop();
   const frontMatter = pages.slice();
   const tocName = makeText(printText("Indice"), 25, heading, heading, 31, 14);
@@ -221,13 +253,19 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
     for (const [index, item] of toc.entries()) {
       const indent = item.level === 2 ? 14 : 0;
       // Reserve the same column on all passes, independent of the current page number.
-      const entry = makeText(printText(item.text), bodySize, regular, bold, bodyStep, 3, usableWidth - 42 - indent);
+      const text = item.text.replace(/\s+/gu, " ").trim();
+      const entry = makeText(printText(text), bodySize, regular, bold, bodyStep, item.level === 1 ? 6 : 3, usableWidth - 42 - indent);
       if (entry.lines.length * entry.step > usableHeight) throw new Error("Una voce dell’indice supera una pagina.");
       if (cursor - entry.lines.length * entry.step < bottom) addPage();
       for (const [lineIndex, line] of entry.lines.entries()) {
         if (lineIndex === 0) {
           const label = makeText(printText(labels[index]), bodySize, regular, bold, bodyStep, 0).lines[0];
           page().commands.push({ kind: "line", line: label, size: bodySize, x: left() + usableWidth - label.width, y: cursor - bodySize });
+          const ruleStart = indent + line.width + 8;
+          const ruleEnd = usableWidth - label.width - 8;
+          if (ornament && entry.lines.length === 1 && ruleEnd - ruleStart >= 12) {
+            page().commands.push({ kind: "rule", x: left() + ruleStart, y: cursor - bodySize + 2, width: ruleEnd - ruleStart });
+          }
         }
         drawLine(line, entry.size, entry.step, indent);
       }

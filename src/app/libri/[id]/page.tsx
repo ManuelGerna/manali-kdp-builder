@@ -71,7 +71,7 @@ export default async function BookDetailPage({ params }: { params: Promise<{ id:
       formatError = (error as Error).message;
     }
   }
-  const identityLink = `${base}/impostazioni#dati-libro`;
+  const identityLink = `${base}/dati-editoriali`;
   const previewLink = `${base}/${editorial ? "stampa#anteprima-stampa" : "anteprima"}`;
   const validationLink = `${base}/${editorial
     ? packageEdition ? "copertina#validazione-stampa"

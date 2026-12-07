@@ -5,7 +5,7 @@ import { AppShell } from "@/components/app-shell";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { FieldRow } from "@/components/ui/field-row";
-import { getBookDetail, isBookArchived } from "@/lib/kdp/books";
+import { getBookDetail } from "@/lib/kdp/books";
 import {
   DEFAULT_BOOK_SETTINGS,
   INTERIOR_TYPE_LABELS,
@@ -18,7 +18,6 @@ import {
   hasSupabaseServerConfig,
 } from "@/lib/supabase/server";
 import { SettingsForm } from "@/app/libri/[id]/impostazioni/settings-form";
-import { BookIdentityForm } from "./book-identity-form";
 
 type BookSettingsPageProps = {
   params: Promise<{
@@ -121,12 +120,11 @@ export default async function BookSettingsPage({
   }
 
   const { book, settings } = detailResult.data;
-  const identityMetadata = await supabase.from("kdp_publishing_metadata").select("revision").eq("book_id", id).maybeSingle();
   const editorial = await getBookContentMode(supabase, book.id).catch(() => null) === "editorial";
 
   return (
     <AppShell
-      title="Design e impaginazione"
+      title="Impaginazione"
       eyebrow={book.title}
       description="Formato, carta, font e margini."
       actions={
@@ -136,12 +134,6 @@ export default async function BookSettingsPage({
       }
     >
       <div className="grid two settings-page-grid">
-        <Card>
-          <h2 id="dati-libro">Dati del libro</h2>
-          {isBookArchived(book) ? <p>Ripristina il libro per modificarne i dati.</p> :
-            identityMetadata.error ? <p role="alert">Metadati non disponibili. Ricarica la pagina.</p> :
-            <BookIdentityForm book={book} metadataRevision={identityMetadata.data?.revision ?? 0} />}
-        </Card>
         <Card title="Formato guidato">
           {status === "saved" ? (
             <p className="form-note form-note-success" role="status">

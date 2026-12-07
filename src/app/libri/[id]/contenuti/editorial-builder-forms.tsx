@@ -117,12 +117,6 @@ export function EditEditorialSectionForm({ section, fieldSuffix = "section", hid
       <input name="section_status" type="hidden" value={section.section_status} />
       <input name="layout_preset" type="hidden" value={section.layout_preset} />
       <input name="editor_notes" type="hidden" value={section.editor_notes ?? ""} />
-      {section.include_in_toc ? (
-        <input name="include_in_toc" type="hidden" value="on" />
-      ) : null}
-      {section.page_break_before ? (
-        <input name="page_break_before" type="hidden" value="on" />
-      ) : null}
 
       {state.message ? (
         <p className="form-note form-note-error" role="alert">
@@ -136,7 +130,7 @@ export function EditEditorialSectionForm({ section, fieldSuffix = "section", hid
           defaultValue={state.fields?.title ?? section.title ?? ""}
           id={`editorial_title_${section.id}_${fieldSuffix}`}
           name="title"
-          required
+          required={section.section_type !== "introduction"}
         />
       </div>
 
@@ -149,6 +143,15 @@ export function EditEditorialSectionForm({ section, fieldSuffix = "section", hid
           placeholder="Facoltativo"
         />
       </div>
+
+      <label className="checkbox-field">
+        <input name="include_in_toc" type="checkbox" defaultChecked={state.fields?.include_in_toc === "true"} />
+        Includi nell’indice
+      </label>
+      <label className="checkbox-field">
+        <input name="page_break_before" type="checkbox" defaultChecked={state.fields?.page_break_before === "true"} />
+        Inizia su una nuova pagina
+      </label>
 
       {!hideBody && <div className="field">
         <label htmlFor={`editorial_body_${section.id}_${fieldSuffix}`}>Testo introduttivo</label>

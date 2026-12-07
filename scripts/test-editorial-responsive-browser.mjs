@@ -23,11 +23,13 @@ const routes = {
   dashboard: "/dashboard",
   libreria: "/libri",
   panoramica: "/libri/" + book,
+  dati: "/libri/" + book + "/dati-editoriali",
   contenuti: "/libri/" + book + "/contenuti",
   design: "/libri/" + book + "/impostazioni",
   anteprima: "/libri/" + book + "/anteprima",
   stampa: "/libri/" + book + "/stampa",
   copertina: "/libri/" + book + "/copertina",
+  seo: "/libri/" + book + "/kdp",
   pubblicazione: "/libri/" + book + "/pubblicazione",
 };
 const failures = [];
@@ -55,6 +57,11 @@ try {
       await settlePrefetch();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       if (overflow > 1) failures.push({ name, width, overflow });
+      if (stage === "after" && routes[name].startsWith("/libri/")) {
+        const nav = page.getByRole("navigation", { name: "Workspace del libro" });
+        assert.deepEqual(await nav.getByRole("link").allTextContents(),
+          ["Panoramica", "Dati editoriali", "Contenuti", "Impaginazione", "Copertina", "SEO e metadati", "Pubblicazione"]);
+      }
       if (stage === "after" && width <= 640) {
         const nav = page.locator(".book-workspace-links");
         if (await nav.count()) {

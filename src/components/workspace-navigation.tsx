@@ -7,8 +7,12 @@ const bookIdPattern = /^\/libri\/([0-9a-f-]{36})(?:\/|$)/i;
 
 const items = [
   { label: "Panoramica", suffix: "" },
+  { label: "Dati editoriali", suffix: "/dati-editoriali" },
   { label: "Contenuti", suffix: "/contenuti" },
-  { label: "Design e impaginazione", suffix: "/impostazioni" },
+  { label: "Impaginazione", suffix: "/impostazioni" },
+  { label: "Copertina", suffix: "/copertina" },
+  { label: "SEO e metadati", suffix: "/kdp" },
+  { label: "Pubblicazione", suffix: "/pubblicazione" },
 ];
 
 export function WorkspaceNavigation() {
@@ -20,7 +24,7 @@ export function WorkspaceNavigation() {
   const base = `/libri/${match[1]}`;
   const isCurrent = (suffix: string) =>
     suffix === "" ? pathname === base : pathname === `${base}${suffix}` ||
-      (suffix === "/impostazioni" && ["/stampa", "/copertina"].some(path => pathname === `${base}${path}`));
+      (suffix === "/impostazioni" && pathname === `${base}/stampa`);
 
   return (
     <nav aria-label="Workspace del libro" className="book-workspace-nav">

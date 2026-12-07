@@ -3669,8 +3669,7 @@ body { background: var(--canvas); }
 .editorial-part-status.is-needs_review { color: var(--warning); font-weight: 700; }
 @media (max-width: 640px) {
   .book-workspace-links {
-    display: grid;
-    grid-template-columns: max-content max-content minmax(0, 1fr);
+    flex-wrap: wrap;
     overflow: visible;
   }
 
