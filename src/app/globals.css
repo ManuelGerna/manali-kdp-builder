@@ -1998,7 +1998,34 @@ details[open] > .editorial-node-summary::before {
   }
 
   .editorial-section-summary {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: 24px minmax(0, 1fr) max-content;
+    gap: 4px 8px;
+    min-height: 54px;
+    padding: 10px 12px;
+  }
+
+  .editorial-section-summary::before {
+    grid-column: 1;
+    grid-row: 1 / 3;
+  }
+
+  .editorial-section-summary > .editorial-node-label {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .editorial-section-summary > .editorial-node-label:empty {
+    display: none;
+  }
+
+  .editorial-section-summary > .editorial-section-title {
+    grid-row: 2;
+  }
+
+  .editorial-section-summary > .editorial-part-status {
+    grid-column: 3;
+    grid-row: 1 / 3;
+    white-space: nowrap;
   }
 
   .editorial-child-count {
@@ -2006,7 +2033,7 @@ details[open] > .editorial-node-summary::before {
   }
 
   .editorial-section-content {
-    padding-left: 18px;
+    padding: 12px;
   }
 
   .editorial-subsection-actions,
@@ -3640,12 +3667,26 @@ body { background: var(--canvas); }
 .editorial-part-status { justify-self: end; color: var(--muted); font-size: .85rem; }
 .editorial-part-status.is-ready { color: var(--success); }
 .editorial-part-status.is-needs_review { color: var(--warning); font-weight: 700; }
+@media (max-width: 640px) {
+  .book-workspace-links {
+    display: grid;
+    grid-template-columns: max-content max-content minmax(0, 1fr);
+    overflow: visible;
+  }
+
+  .book-workspace-links a {
+    justify-content: center;
+    min-width: 0;
+    min-height: 44px;
+    padding: 4px;
+    text-align: center;
+    white-space: normal;
+  }
+}
+
 @media (max-width: 620px) {
   .shell-main-compact .page-header { margin-bottom: 18px; }
   .book-overview-hero { grid-template-columns: 1fr; }
   .publishing-path ol { grid-template-columns: 1fr; }
   .editorial-builder :is(.editorial-node-label, .editorial-empty-copy, .editorial-part-status, .editorial-child-count, .page-copy) { font-size: .9rem; }
-  .editorial-section-summary { grid-template-columns: minmax(0, 1fr) auto; }
-  .editorial-section-summary > .editorial-node-label { grid-column: 1 / -1; }
-  .editorial-section-summary::after { display: none; }
 }
