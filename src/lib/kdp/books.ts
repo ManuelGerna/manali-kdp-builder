@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { PostgrestError } from "@supabase/supabase-js";
 import { DEFAULT_BOOK_SETTINGS } from "@/lib/kdp/constants";
 import {
@@ -13,6 +13,7 @@ import {
 } from "@/lib/kdp/ownership";
 import type { createClient } from "@/lib/supabase/server";
 import type { Tables, TablesInsert, TablesUpdate } from "@/types/database";
+import { EDITORIAL_DRAFT_BOOK_TYPE, EDITORIAL_DRAFT_IMPORT_KIND } from "@/lib/kdp/editorial-draft-persistence";
 
 type KdpSupabaseClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -28,6 +29,7 @@ export type CreateBookInput = {
   aiUsageType: string;
   visibility?: BookVisibility;
   bookType?: string;
+  startEditorial?: boolean;
   actor: OwnershipActor;
 };
 
@@ -446,7 +448,9 @@ export async function createBookWithDefaultSettings(
     ...getCreateOwnershipFields(input.actor),
   };
 
-  if (input.bookType) {
+  if (input.startEditorial) {
+    bookInsert.book_type = EDITORIAL_DRAFT_BOOK_TYPE;
+  } else if (input.bookType) {
     bookInsert.book_type = input.bookType;
   }
 
@@ -473,7 +477,19 @@ export async function createBookWithDefaultSettings(
       ...DEFAULT_SETTINGS_INSERT,
     });
 
-  if (!settingsError) {
+  // Empty series volumes use the same marker to enable Contenuti and Stampa.
+  const editorialError = !settingsError && input.startEditorial
+    ? (await supabase.from("kdp_import_runs").insert({
+        book_id: bookId,
+        import_token: randomUUID(),
+        draft_hash: createHash("sha256").update(bookId).digest("hex"),
+        import_kind: EDITORIAL_DRAFT_IMPORT_KIND,
+        created_by_user_id: input.actor.userId,
+        created_by_email: input.actor.email,
+      })).error
+    : null;
+
+  if (!settingsError && !editorialError) {
     return {
       data: {
         bookId,
@@ -482,20 +498,22 @@ export async function createBookWithDefaultSettings(
     };
   }
 
-  logPersistenceError("insert_kdp_book_settings", settingsError, logContext);
+  if (settingsError) logPersistenceError("insert_kdp_book_settings", settingsError, logContext);
+  if (editorialError) logPersistenceError("initialize_editorial_book", editorialError, logContext);
 
   const { error: rollbackError } = await supabase
     .from("kdp_books")
     .delete()
     .eq("id", bookId);
 
+  const phase = settingsError ? "delle impostazioni KDP" : "della struttura editoriale";
   if (rollbackError) {
     logPersistenceError("rollback_delete_kdp_books", rollbackError, logContext);
 
     return {
       data: null,
       error:
-        "Il libretto e' stato creato, ma le impostazioni KDP non sono state salvate. Verifica il record prima di riprovare.",
+        `La creazione del libretto si è interrotta durante il salvataggio ${phase}. Verifica il libretto prima di riprovare.`,
     };
   }
 
@@ -503,7 +521,7 @@ export async function createBookWithDefaultSettings(
     data: null,
     error: getPersistenceMessage(
       settingsError,
-      "Creazione interrotta: non sono riuscito a salvare le impostazioni KDP. Il libretto non e' stato mantenuto.",
+      `Creazione interrotta durante il salvataggio ${phase}. Puoi riprovare.`,
     ),
   };
 }

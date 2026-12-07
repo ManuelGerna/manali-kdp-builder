@@ -141,6 +141,7 @@ export async function createBook(
     language,
     aiUsageType,
     visibility,
+    startEditorial: true,
     actor: createOwnershipActor({
       email: user.email,
       userId: user.id,
