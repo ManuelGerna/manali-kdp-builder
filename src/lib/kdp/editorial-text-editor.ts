@@ -1,4 +1,6 @@
 import type { Tables } from "../../types/database.ts";
+import { literalParagraph, paragraphLiteralText, splitEditorialParagraphs, type LiteralDocument } from "./editorial-text-v2.ts";
+import { leadingEditorialImages } from "./editorial-image-placement.ts";
 
 export type TextFields = { title: string | null; body: string | null };
 export type TextSnapshot = Pick<Tables<"kdp_section_blocks">, "id" | "block_type" | "title" | "body" | "asset_id" | "editor_notes">;
@@ -7,11 +9,33 @@ export type SubsectionTextDraft = {
   version: 1; revision: number; blocks: TextSnapshot[]; values: Record<string, TextFields>;
 };
 
+export function bodyRunDocument(blocks: TextSnapshot[], values: SubsectionTextDraft["values"]): LiteralDocument {
+  const paragraphs = blocks.flatMap(block => {
+    const body = values[block.id]?.body;
+    return body ? splitEditorialParagraphs(body).map(text => literalParagraph(text, block.id, "body")) : [];
+  });
+  return { type: "doc", content: paragraphs.length ? paragraphs : [literalParagraph("", blocks[0].id, "body")] };
+}
+
+export function editBodyRun(draft: SubsectionTextDraft, blocks: TextSnapshot[], doc: LiteralDocument): SubsectionTextDraft {
+  const indexes = new Map(blocks.map((block, index) => [block.id, index]));
+  const paragraphs = blocks.map((): string[] => []);
+  let position = 0;
+  for (const paragraph of doc.content) {
+    const index = indexes.get(paragraph.attrs.sourceId ?? "");
+    if (index !== undefined) position = Math.max(position, index);
+    paragraphs[position].push(paragraphLiteralText(paragraph));
+  }
+  return blocks.reduce((next, block, index) => editSubsectionTextDraft(next, block.id, "body", paragraphs[index].join("\n\n")), draft);
+}
+
 // The existing section body is a draft-only node. Saving it updates that field,
 // never creates a block or changes any persisted block UUID.
 export function openingTextSnapshots(sectionId: string, body: string | null, blocks: TextSnapshot[]): TextSnapshot[] {
-  return body === null ? blocks : [{ id: sectionId, block_type: "section_body", title: null, body,
-    asset_id: null, editor_notes: null }, ...blocks];
+  if (body === null) return blocks;
+  const leading = leadingEditorialImages(blocks);
+  return [...blocks.slice(0, leading), { id: sectionId, block_type: "section_body", title: null, body,
+    asset_id: null, editor_notes: null }, ...blocks.slice(leading)];
 }
 
 export function isEditableTextBlock(block: { block_type: string }) {

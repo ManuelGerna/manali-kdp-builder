@@ -12,6 +12,14 @@ export function readImagePlacement(notes: string | null): ImagePlacement | null 
   } catch { return null; }
 }
 
+export function leadingEditorialImages(blocks: { block_type: string; editor_notes: string | null }[]) {
+  const firstText = blocks.findIndex(block => {
+    const placement = readImagePlacement(block.editor_notes);
+    return block.block_type !== "image" || placement?.scope !== "group" || placement.edge !== "before";
+  });
+  return firstText === -1 ? blocks.length : firstText;
+}
+
 // Only images move. Text rows, structural markers and semantic identifiers keep their order.
 export function planEditorialImagePlacement(section: KdpSection, blocks: KdpSectionBlock[], image: KdpSectionBlock, placement: ImagePlacement | null, beforeImageId: string | null = null) {
   const map = readEditorialMap(section.settings, blocks);

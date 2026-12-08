@@ -4,8 +4,9 @@ import { useActionState, useEffect, useId, useRef, useState, type ReactNode } fr
 import { useRouter } from "next/navigation";
 import { useEditorialTextDraftCache } from "./editorial-disclosure";
 import { saveEditorialSubsectionTextAction, type EditorialTextSaveState } from "./editorial-actions";
-import { EditorialImagePreview } from "./editorial-image-forms";
-import { acknowledgeTextDraft, changedSubsectionTexts, createSubsectionTextDraft, editSubsectionTextDraft,
+import { EditorialImageNode, EditorialImagePreview } from "./editorial-image-forms";
+import { TextSegment } from "./editorial-text-v2-editor";
+import { acknowledgeTextDraft, bodyRunDocument, changedSubsectionTexts, createSubsectionTextDraft, editBodyRun, editSubsectionTextDraft,
   isEditableTextBlock, readSubsectionTextDraft, textDraftIsStale, textOperationsBlocked, type TextSnapshot } from "@/lib/kdp/editorial-text-editor";
 
 function LiteralText({ value, title, label, readOnly, onChange }: {
@@ -25,8 +26,23 @@ function LiteralText({ value, title, label, readOnly, onChange }: {
 
 const INITIAL_STATE: EditorialTextSaveState = { status: "idle", message: null };
 
+type WritingBlock = TextSnapshot & { print_visibility?: string; layout_preset?: string };
+function writingUnits(blocks: WritingBlock[]) {
+  const units: WritingBlock[][] = [];
+  const canJoin = (block: WritingBlock) => ["section_body", "text"].includes(block.block_type) && block.title === null;
+  for (const block of blocks) {
+    const latest = units.at(-1);
+    const previous = latest?.at(-1);
+    if (latest && previous && canJoin(previous) && canJoin(block) &&
+      (previous.print_visibility ?? "print") === (block.print_visibility ?? "print") &&
+      (previous.layout_preset ?? "default") === (block.layout_preset ?? "default")) latest.push(block);
+    else units.push([block]);
+  }
+  return units;
+}
+
 export function EditorialSubsectionTextEditor({ bookId, sectionId, subsectionId, revision, blocks, images = {}, children }: {
-  bookId: string; sectionId: string; subsectionId: string | null; revision: number; blocks: TextSnapshot[];
+  bookId: string; sectionId: string; subsectionId: string | null; revision: number; blocks: WritingBlock[];
   images?: Record<string, { url?: string; alt?: string }>; children?: ReactNode;
 }) {
   const cache = useEditorialTextDraftCache();
@@ -41,6 +57,9 @@ export function EditorialSubsectionTextEditor({ bookId, sectionId, subsectionId,
   const changes = changedSubsectionTexts(draft);
   const dirty = changes.length > 0;
   const stale = textDraftIsStale(draft, blocks, revision);
+  const liveBlocks = new Map(blocks.map(block => [block.id, block]));
+  const units = writingUnits(draft.blocks.map(block => ({ ...liveBlocks.get(block.id), ...block })));
+  const blocked = textOperationsBlocked(dirty, stale, pending, restored);
 
   useEffect(() => {
     let saved = cache?.get(storageKey);
@@ -76,23 +95,25 @@ export function EditorialSubsectionTextEditor({ bookId, sectionId, subsectionId,
     if (editsAlreadySaved) setDraft(createSubsectionTextDraft(blocks, revision));
   }, [restored, stale, revision, draft, blocks]);
 
-  // Edits never create, merge, delete or reorder nodes. Native text controls also
-  // prevent selections/backspace/paste from crossing an image or block boundary.
   return <section className="editorial-text-editor" aria-label={opening ? "Editor testo introduttivo" : "Editor testo della sottosezione"}>
-    <p className="field-note">Modifica il testo direttamente. I paragrafi e le immagini mantengono la loro posizione.</p>
     <div className="editorial-writing-surface" role="group" aria-label="Testo e immagini">
-      {draft.blocks.map((block, index) => <div key={block.id} id={`block-${block.id}`} data-editorial-block={block.id} className="editorial-writing-node scroll-target">
+      {units.map((unit, index) => {
+        const block = unit[0];
+        return <div key={block.id} id={`block-${block.id}`} data-editorial-block={block.id} className="editorial-writing-node scroll-target">
+        {unit.slice(1).map(row => <span key={row.id} id={`block-${row.id}`} data-editorial-block={row.id} className="scroll-target" />)}
         {isEditableTextBlock(block) ? <>
           {draft.values[block.id].title !== null && <LiteralText title value={draft.values[block.id].title!}
             label={`Titoletto ${index + 1}`} readOnly={pending || !restored}
             onChange={value => setDraft(current => editSubsectionTextDraft(current, block.id, "title", value))} />}
-          {(draft.values[block.id].body !== null || draft.values[block.id].title === null) && <LiteralText
-            value={draft.values[block.id].body ?? ""} label={`Testo ${index + 1}`} readOnly={pending || !restored}
-            onChange={value => setDraft(current => editSubsectionTextDraft(current, block.id, "body", value))} />}
-        </> : ["image", "image_prompt"].includes(block.block_type) ? <div className="editorial-writing-image" contentEditable={false}>
-          <EditorialImagePreview notes={block.editor_notes} {...images[block.asset_id ?? ""]} />
-        </div> : <p className="editorial-prose">{block.title}{block.title && block.body ? "\n" : ""}{block.body}</p>}
-      </div>)}
+          {(draft.values[block.id].body !== null || draft.values[block.id].title === null) && <TextSegment allowBold={false}
+            doc={bodyRunDocument(unit, draft.values)} readOnly={pending || !restored}
+            onChange={doc => setDraft(current => editBodyRun(current, unit, doc))} />}
+        </> : block.block_type === "image" ? <fieldset className="editorial-v2-image-tools" disabled={blocked} contentEditable={false}>
+          <EditorialImageNode block={{ ...block, book_id: bookId, section_id: sectionId }}
+            {...images[block.asset_id ?? ""]} canMoveUp={index > 0} canMoveDown={index < units.length - 1} anchorPrefix="image-" />
+        </fieldset> : block.block_type === "image_prompt" ? <EditorialImagePreview notes={block.editor_notes}
+          {...images[block.asset_id ?? ""]} /> : <p className="editorial-prose">{block.title}{block.title && block.body ? "\n" : ""}{block.body}</p>}
+      </div>; })}
     </div>
     {stale && <p className="form-note form-note-error" role="alert">La versione salvata è cambiata. La tua bozza è conservata e non verrà sovrascritta.</p>}
     {state.message && <p role={state.status === "error" ? "alert" : "status"}>{state.message}</p>}
@@ -110,7 +131,7 @@ export function EditorialSubsectionTextEditor({ bookId, sectionId, subsectionId,
         if (confirm("Scartare la bozza e usare la versione salvata attualmente visualizzata?")) setDraft(createSubsectionTextDraft(blocks, revision));
       }}>Scarta bozza</button>
     </div>}
-    <fieldset className="editorial-text-operations" disabled={textOperationsBlocked(dirty, stale, pending, restored)}>
+    <fieldset className="editorial-text-operations" disabled={blocked}>
       {(dirty || stale) && <p className="field-note">Salva il testo o risolvi il conflitto prima di modificare titoli e immagini.</p>}
       {children}
     </fieldset>

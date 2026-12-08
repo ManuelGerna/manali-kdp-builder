@@ -19,7 +19,7 @@ const LiteralHardBreak = HardBreak.extend({
   addAttributes() { return { ending: { default: "\n", rendered: false } }; },
 });
 
-export function editorialTextV2Extensions() {
+export function editorialTextV2Extensions(allowBold = true) {
   // Empty groups/runs are empty documents, not invented source paragraphs.
-  return [Document.extend({ content: "paragraph*" }), LiteralParagraph, Text, LiteralHardBreak, Bold, UndoRedo];
+  return [Document.extend({ content: "paragraph*" }), LiteralParagraph, Text, LiteralHardBreak, ...(allowBold ? [Bold] : []), UndoRedo];
 }

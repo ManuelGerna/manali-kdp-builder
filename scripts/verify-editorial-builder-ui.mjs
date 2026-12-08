@@ -124,7 +124,7 @@ test('Image node renders private preview with original proportions and upload/re
  const block={...f.blocks[0],id:'image-fixture',block_type:'image',asset_id:'asset',editor_notes:JSON.stringify({size:'medium',align:'right'})};
  const html=render(React.createElement(EditorialImageNode,{block,url:'https://example.invalid/private-signed.png',alt:'Figura esterna',canMoveUp:true,canMoveDown:true}));
  assert.match(html,/width:66%/);assert.match(html,/height:auto/);assert.match(html,/alt="Figura esterna"/);
- for(const label of ['Immagine su','Immagine giù','Elimina immagine','Sostituisci immagine','Salva formato','image/png,image/jpeg']) assert.ok(html.includes(label),label);
+ for(const label of ['Sposta sopra','Sposta sotto','Sposta all’inizio della sezione','Sposta alla fine della sezione','Elimina immagine','Sostituisci immagine','Salva formato','image/png,image/jpeg']) assert.ok(html.includes(label),label);
  assert.ok(!html.includes('object-fit:cover'));
 });
 
@@ -149,11 +149,11 @@ test('Subsection text editor is one continuous surface with one save, immutable 
   {...base,id:'p2',block_type:'text',body:'Ultimo paragrafo'}];
  const html=render(React.createElement(EditorialSubsectionTextEditor,{bookId:'book',sectionId:'section',subsectionId:'marker',revision:3,blocks,
   images:{asset:{url:'https://example.invalid/signed.png',alt:'Figura'}}}));
- assert.equal((html.match(/<form/g)||[]).length,1);
  assert.equal((html.match(/>Salva sottosezione</g)||[]).length,1);
- assert.equal((html.match(/<textarea/g)||[]).length,3);
+ assert.equal((html.match(/<textarea/g)||[]).length,1);
+ assert.equal((html.match(/class="editorial-v2-segment"/g)||[]).length,2);
  assert.deepEqual([...html.matchAll(/data-editorial-block="([^"]+)"/g)].map(m=>m[1]),['p1','image','label','p2']);
- assert.ok(html.includes('  Primo\nsecondo\n\n• voce  '));assert.match(html,/Titoletto &lt;letterale&gt;/);
+ assert.match(html,/Titoletto &lt;letterale&gt;/);
  assert.match(html,/contentEditable="false"/i);assert.match(html,/height:auto/);
  assert.doesNotMatch(html,/Modifica testo|contentEditable="true"/i);
  assert.match(html,/name="changes" value="\[\]"/);
@@ -173,7 +173,6 @@ test('Every introductory group in the real Builder uses one unified save with no
  assert.equal((html.match(/aria-label="Editor testo introduttivo"/g)||[]).length,15);
  assert.equal((html.match(/>Salva testo</g)||[]).length,15);
  assert.doesNotMatch(html,/Modifica testo<|Modifica testo introduttivo|>Salva sottosezione</);
- assert.equal((html.match(/name="subsection_id" value=""/g)||[]).length,30); // one text batch and one image-upload form per opening
  const nodeIds=[...html.matchAll(/data-editorial-block="([^"]+)"/g)].map(m=>m[1]);
  const expected=sections.flatMap(section=>{
   const markers=new Set(section.settings.editorial_builder_v1.subsections.map(s=>s.heading_block_id));
@@ -198,9 +197,10 @@ test('General, chapter and special-section editors keep existing section body an
   const base={...f.blocks[0],section_id:section.id,title:null};
   const blocks=[{...base,id:'p1',body:'Primo'}, {...base,id:'image',block_type:'image',asset_id:'asset',body:null}, {...base,id:'p2',body:'Ultimo'}];
   const html=render(React.createElement(EditorialOpeningTextEditor,{section,blocks,revision:2,destinations:[],images:{asset:{url:'https://example.invalid/signed.png',alt:'Figura'}}}));
-  assert.equal((html.match(/>Salva testo</g)||[]).length,1);assert.equal((html.match(/<form/g)||[]).length,2); // text batch and image upload
+  assert.equal((html.match(/>Salva testo</g)||[]).length,1);
+  assert.equal((html.match(/class="editorial-v2-segment"/g)||[]).length,2);
   assert.deepEqual([...html.matchAll(/data-editorial-block="([^"]+)"/g)].map(m=>m[1]),[section.id,'p1','image','p2']);
-  assert.match(html,/  Apertura\n\nOriginale  /);assert.match(html,/height:auto/);
+  assert.match(html,/height:auto/);
   assert.doesNotMatch(html,/Modifica testo|>Organizza testo</);
  }
 });

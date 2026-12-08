@@ -179,8 +179,14 @@ export async function moveEditorialTextAction(form: FormData) {
 }
 export async function updateEditorialBlockAction(_state: SectionFormState, form: FormData): Promise<SectionFormState> {
   try {
-    await change(form, () => ({ operation: "update_text", block_id: field(form, "block_id"),
-      title: optional(form, "block_title"), body: optional(form, "block_body") }));
+    await change(form, ({ blocks }) => {
+      const id = field(form, "block_id");
+      const block = blocks.find(row => row.id === id);
+      if (!block) throw new Error("Blocco non disponibile.");
+      const body = form.has("block_body") ? optional(form, "block_body") : block.body;
+      return { operation: "update_text", block_id: id, title: optional(form, "block_title"),
+        body: (body ?? "").replace(/\r\n?/g, "\n") === (block.body ?? "").replace(/\r\n?/g, "\n") ? block.body : body };
+    });
   } catch (cause) { return { message: cause instanceof Error ? cause.message : editorialRpcError(null) }; }
   redirect(path(form, undefined, "block_updated"));
 }
@@ -207,7 +213,10 @@ async function saveEditorialImage(form: FormData) {
         { scope: field(form, "scope") === "chapter" ? "chapter" : "group", subsection_id: optional(form, "subsection_id"), edge: field(form, "edge") === "before" ? "before" : "after" };
       if (operation === "move_image") {
         const [scope, target, edge] = field(form, "destination").split("|");
-        if (scope === "image") {
+        if (scope === "section" && (target === "start" || target === "end")) {
+          placement = { scope: "group", subsection_id: target === "end" ? c.map.subsections.at(-1)?.heading_block_id ?? null : null,
+            edge: target === "start" ? "before" : "after" };
+        } else if (scope === "image") {
           const sibling = c.blocks.find(b => b.id === target && b.block_type === "image");
           placement = sibling ? readImagePlacement(sibling.editor_notes) : null;
           if (!placement) throw new Error("Posizione immagine non valida.");

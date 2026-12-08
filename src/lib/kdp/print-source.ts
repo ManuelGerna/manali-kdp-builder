@@ -2,7 +2,8 @@ import type { KdpAsset } from "@/lib/kdp/assets";
 import type { KdpBook, KdpBookSettings, KdpSection } from "@/lib/kdp/books";
 import { editorialImageStyle } from "@/lib/kdp/editorial-images";
 import { EDITORIAL_MAP_KEY, bootstrapEditorialMaps, buildEditorialBlockHierarchy, orderEditorialBlocks } from "@/lib/kdp/editorial-hierarchy";
-import { EDITORIAL_TEXT_V2_KEY, literalParagraph, readEditorialSectionText } from "@/lib/kdp/editorial-text-v2";
+import { EDITORIAL_TEXT_V2_KEY, literalParagraph, readEditorialSectionText, splitEditorialParagraphs } from "@/lib/kdp/editorial-text-v2";
+import { leadingEditorialImages } from "@/lib/kdp/editorial-image-placement";
 import type { EditorialTextGroupRead, LiteralInline } from "@/lib/kdp/editorial-text-v2";
 import type { KdpSectionBlock } from "@/lib/kdp/section-blocks";
 import type { Json } from "@/types/database";
@@ -70,6 +71,9 @@ export function buildPrintSource(snapshot: PrintSnapshot) {
       appendParagraph(literalParagraph(value, null, bold ? "title" : "body").content ?? [], style);
     }
   };
+  const prose = (value: string | null, style?: "quote" | "editorial") => {
+    if (value) for (const part of splitEditorialParagraphs(value)) paragraph(part, false, style);
+  };
   const heading = (id: string, text: string | null, level: 1 | 2, toc: boolean) => {
     if (text) output.push({ kind: "heading", id, level, text, toc });
   };
@@ -101,13 +105,15 @@ export function buildPrintSource(snapshot: PrintSnapshot) {
         return;
       default:
         paragraph(block.title, true);
-        paragraph(block.body, false, blockStyle(block));
+        prose(block.body, blockStyle(block));
     }
   }
   function appendGroup(group: EditorialTextGroupRead, fallbackBody: string | null, rows: KdpSectionBlock[]) {
     if (group.format === "v1") {
-      paragraph(fallbackBody);
-      rows.forEach(appendBlock);
+      const leading = leadingEditorialImages(rows);
+      rows.slice(0, leading).forEach(appendBlock);
+      prose(fallbackBody);
+      rows.slice(leading).forEach(appendBlock);
       return;
     }
     const source = new Map(rows.map(row => [row.id, row]));

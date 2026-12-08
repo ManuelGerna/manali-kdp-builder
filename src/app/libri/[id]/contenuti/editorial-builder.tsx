@@ -127,7 +127,7 @@ function EditorialTextList({ blocks, destinations, currentSubsectionId, toolsOnl
   toolsOnly?: boolean;
 }) {
   const images = useContext(ImageContext);
-  const textBlocks = blocks.filter(b => isEditorialTextContent(b) || b.block_type === "image");
+  const textBlocks = blocks.filter(b => isEditorialTextContent(b) || (!toolsOnly && b.block_type === "image"));
 
   if (textBlocks.length === 0) {
     return <p className="editorial-empty-copy">Nessun testo ancora.</p>;
@@ -208,6 +208,10 @@ function EditorialSectionNode({
       </summary>
 
       <div className="editorial-section-content">
+        <EditorialDisclosure className="editorial-edit-panel">
+          <summary className="secondary-button">Modifica titolo</summary>
+          <EditEditorialSectionForm key={section.updated_at} section={section} hideBody />
+        </EditorialDisclosure>
         {section.subtitle ? (
           <p className="editorial-section-subtitle">{section.subtitle}</p>
         ) : null}
@@ -250,6 +254,10 @@ function EditorialSectionNode({
                   </span>
                 </summary>
                 <div className="editorial-subsection-content">
+                  {!v2Mode && <EditorialDisclosure className="editorial-edit-panel">
+                    <summary className="secondary-button">Modifica titolo sottosezione</summary>
+                    <EditEditorialBlockForm block={subsection.marker} subsection />
+                  </EditorialDisclosure>}
                   {!localV2 && subsectionText.format === "v1" && subsection.marker.body ? <p className="editorial-prose">{subsection.marker.body}</p> : null}
                   <GroupEditor section={section} revision={map.revision} blocks={subsection.blocks} images={images}
                     text={subsectionText}>
@@ -278,11 +286,6 @@ function EditorialSectionNode({
                         />
                       ) : null}
                     </div>
-
-                      <EditorialDisclosure className="editorial-edit-panel">
-                        <summary className="ghost-button">Modifica titolo</summary>
-                        <EditEditorialBlockForm block={subsection.marker} subsection />
-                      </EditorialDisclosure>
 
                     <EditorialDisclosure className="editorial-add-panel">
                       <summary className="ghost-button">+ Aggiungi testo</summary>
@@ -340,10 +343,6 @@ function EditorialSectionNode({
               sectionId={section.id}
             />
           </EditorialDisclosure>}
-          <EditorialDisclosure className="editorial-edit-panel">
-            <summary className="ghost-button">Modifica {sectionKind.toLowerCase()}</summary>
-            <EditEditorialSectionForm key={section.updated_at} section={section} hideBody />
-          </EditorialDisclosure>
         </fieldset>
 
         <div className="editorial-section-danger-zone">

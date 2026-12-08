@@ -200,12 +200,10 @@ export function EditEditorialBlockForm({
               required
             />
           </div>
-          {block.block_type === "heading" ? (
-            <div className="field">
-              <label htmlFor={`editorial_heading_body_${block.id}`}>Testo di apertura</label>
-              <textarea id={`editorial_heading_body_${block.id}`} name="block_body" defaultValue={block.body ?? ""} />
-            </div>
-          ) : <input name="block_body" type="hidden" value="" />}
+          {block.block_type === "heading" && <div className="field">
+            <label htmlFor={`editorial_heading_body_${block.id}`}>Testo di apertura</label>
+            <textarea id={`editorial_heading_body_${block.id}`} name="block_body" defaultValue={block.body ?? ""} />
+          </div>}
         </>
       ) : (
         <>

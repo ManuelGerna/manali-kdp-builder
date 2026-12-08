@@ -4,7 +4,7 @@ import { useActionState, useEffect, useRef, useState, type ReactNode } from "rea
 import { EditorContent, useEditor, type Editor, type JSONContent } from "@tiptap/react";
 import { useRouter } from "next/navigation";
 import { editorialTextV2Extensions } from "@/lib/kdp/editorial-text-v2-schema";
-import { parseLiteralDocument, sameEditorialJson, type EditorialTextGroupV2, type LiteralDocument } from "@/lib/kdp/editorial-text-v2";
+import { documentLiteralText, parseLiteralDocument, sameEditorialJson, type EditorialTextGroupV2, type LiteralDocument } from "@/lib/kdp/editorial-text-v2";
 import { acknowledgeEditorialTextV2, createEditorialTextDraftV2, readEditorialTextDraftV2, textDraftV2Dirty, textDraftV2Stale } from "@/lib/kdp/editorial-text-v2-draft";
 import { useEditorialTextV2DraftCache } from "./editorial-disclosure";
 import { saveEditorialTextV2Action, type EditorialTextV2SaveState } from "./editorial-actions";
@@ -13,12 +13,13 @@ import { EditorialImageNode } from "./editorial-image-forms";
 import { readImagePlacement } from "@/lib/kdp/editorial-image-placement";
 import type { ImageDestination } from "./editorial-images-v2";
 
-function TextSegment({ doc, readOnly, onChange, onFocus }: {
-  doc: LiteralDocument; readOnly: boolean; onChange: (doc: LiteralDocument) => void; onFocus: (editor: Editor) => void;
+export function TextSegment({ doc, readOnly, onChange, onFocus, allowBold = true }: {
+  doc: LiteralDocument; readOnly: boolean; onChange: (doc: LiteralDocument) => void; onFocus?: (editor: Editor) => void;
+  allowBold?: boolean;
 }) {
   const callbacks = useRef({ onChange, onFocus }); callbacks.current = { onChange, onFocus };
   const editor = useEditor({
-    extensions: editorialTextV2Extensions(), content: doc as JSONContent, immediatelyRender: false,
+    extensions: editorialTextV2Extensions(allowBold), content: doc as JSONContent, immediatelyRender: false,
     enableInputRules: false, enablePasteRules: false,
     parseOptions: { preserveWhitespace: "full" },
     editorProps: { attributes: { role: "textbox", "aria-multiline": "true", "aria-label": "Testo continuo", spellcheck: "false" } },
@@ -26,17 +27,18 @@ function TextSegment({ doc, readOnly, onChange, onFocus }: {
       const json = editor.getJSON();
       callbacks.current.onChange(parseLiteralDocument({ ...json, content: json.content ?? [] }));
     },
-    onFocus({ editor }) { callbacks.current.onFocus(editor); },
+    onFocus({ editor }) { callbacks.current.onFocus?.(editor); },
   });
   // Toggling editability must not emit an update with the pre-restore document.
   useEffect(() => { editor?.setEditable(!readOnly, false); }, [editor, readOnly]);
   useEffect(() => {
     if (!editor) return;
     const current = editor.getJSON();
-    if (!sameEditorialJson({ ...current, content: current.content ?? [] }, doc)) {
+    const literal = parseLiteralDocument({ ...current, content: current.content ?? [] });
+    if (allowBold ? !sameEditorialJson(literal, doc) : documentLiteralText(literal) !== documentLiteralText(doc)) {
       editor.commands.setContent(doc as JSONContent, { emitUpdate: false, parseOptions: { preserveWhitespace: "full" } });
     }
-  }, [editor, doc]);
+  }, [editor, doc, allowBold]);
   return <EditorContent editor={editor} className="editorial-v2-segment" />;
 }
 

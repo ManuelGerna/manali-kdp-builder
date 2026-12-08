@@ -47,6 +47,9 @@ export function literalParagraph(value: string, sourceId: string | null = null, 
 export function paragraphLiteralText(paragraph: LiteralParagraph) {
   return (paragraph.content ?? []).map(node => node.type === "text" ? node.text : node.attrs.ending).join("");
 }
+export function splitEditorialParagraphs(text: string) {
+  return text.split(/(?:\r\n|\r(?!\n)|\n){2}/);
+}
 export function documentLiteralText(doc: LiteralDocument) { return doc.content.map(paragraphLiteralText).join("\n\n"); }
 
 export function parseLiteralDocument(value: unknown): LiteralDocument {

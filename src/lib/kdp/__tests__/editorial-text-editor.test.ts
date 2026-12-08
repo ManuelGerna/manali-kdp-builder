@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { acknowledgeTextDraft, changedSubsectionTexts, createSubsectionTextDraft, editSubsectionTextDraft,
-  parseTextChanges, preserveTextNewlines, readSubsectionTextDraft, textDraftIsStale, textOperationsBlocked, openingTextSnapshots } from "../editorial-text-editor.ts";
+  parseTextChanges, preserveTextNewlines, readSubsectionTextDraft, textDraftIsStale, textOperationsBlocked, openingTextSnapshots,
+  bodyRunDocument, editBodyRun } from "../editorial-text-editor.ts";
+import { literalParagraph, paragraphLiteralText } from "../editorial-text-v2.ts";
 
 test("Image operations unlock after a saved draft is acknowledged and refreshed", () => {
   const original = createSubsectionTextDraft([text, image], 2);
@@ -16,6 +18,21 @@ test("Image operations unlock after a saved draft is acknowledged and refreshed"
 const text = { id: "text", block_type: "text", title: null, body: "  Primo\r\nsecondo\n\n• voce  \r\nFine", asset_id: null, editor_notes: null };
 const image = { ...text, id: "image", block_type: "image", body: null, asset_id: "asset" };
 const label = { ...text, id: "label", title: "Titoletto", body: null };
+
+test("continuous edit merges across old rows and saves line and paragraph breaks with stable IDs", () => {
+  const first = { ...text, body: "Prima\r\nRiga\r\n\r\nSeconda" };
+  const last = { ...text, id: "last", body: "Terza" };
+  const draft = createSubsectionTextDraft([first, last, image], 2);
+  const projected = bodyRunDocument([first, last], draft.values);
+  assert.deepEqual(projected.content.map(paragraphLiteralText), ["Prima\r\nRiga", "Seconda", "Terza"]);
+  const updated = editBodyRun(draft, [first, last], { type: "doc", content: [
+    literalParagraph("Prima\nRiga", first.id, "body"), literalParagraph("Seconda e Terza", first.id, "body"),
+  ] });
+  assert.deepEqual(changedSubsectionTexts(updated).map(row => [row.block_id, row.body]), [
+    [first.id, "Prima\r\nRiga\r\n\r\nSeconda e Terza"], [last.id, ""],
+  ]);
+  assert.deepEqual(updated.blocks, draft.blocks);
+});
 
 test("Introductory draft preserves section body, blocks, images and conflict recovery without merging", () => {
   const body = "  Apertura\r\n\r\nOriginale  ";
