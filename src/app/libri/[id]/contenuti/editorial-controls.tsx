@@ -1,0 +1,92 @@
+"use client";
+
+import { useRef, useState, type MouseEvent, type FormEvent, type ReactNode } from "react";
+import { changedSubsectionTexts, readSubsectionTextDraft } from "@/lib/kdp/editorial-text-editor";
+import { readEditorialTextDraftV2, textDraftV2Dirty } from "@/lib/kdp/editorial-text-v2-draft";
+import { EditorialDisclosure, useEditorialTextDraftCache, useEditorialTextV2DraftCache } from "./editorial-disclosure";
+
+export function EditorialMenu({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  return <div ref={ref} className="editorial-menu" onBlur={event => {
+    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) ref.current?.querySelector("details")?.removeAttribute("open");
+  }} onKeyDown={event => {
+    const details = ref.current?.querySelector("details");
+    if (event.key === "Escape" && details?.open) {
+      event.stopPropagation();
+      details.open = false;
+      details.querySelector("summary")?.focus();
+    }
+  }}>
+    <EditorialDisclosure className="editorial-menu-disclosure">
+      <summary className="editorial-icon-button" aria-label={label}><span aria-hidden="true">⋯</span></summary>
+      <div className="editorial-menu-panel">{children}</div>
+    </EditorialDisclosure>
+  </div>;
+}
+
+export function EditorialPencil() {
+  return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <path d="m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z" />
+  </svg>;
+}
+
+export function EditorialSectionGuard({ bookId, sectionId, groups, children }: {
+  bookId: string; sectionId: string; groups: string[]; children: ReactNode;
+}) {
+  const v1Cache = useEditorialTextDraftCache();
+  const v2Cache = useEditorialTextV2DraftCache();
+  const [blocked, setBlocked] = useState<string>();
+  const notice = useRef<HTMLParagraphElement>(null);
+  function check(event: FormEvent | MouseEvent) {
+    if (!(event.target instanceof Element) || !event.target.closest("[data-editorial-operation]")) return;
+    for (const group of groups) {
+      const suffix = `${bookId}:${sectionId}:${group}`;
+      const v1 = `editorial-text-v1:${suffix}`;
+      const v2 = `editorial-text-v2:${suffix}`;
+      let legacy = v1Cache?.get(v1);
+      let modern = v2Cache?.get(v2);
+      try {
+        legacy ??= readSubsectionTextDraft(sessionStorage.getItem(v1)) ?? undefined;
+        modern ??= readEditorialTextDraftV2(sessionStorage.getItem(v2)) ?? undefined;
+      } catch { /* The in-memory draft still takes precedence. */ }
+      if ((!legacy || !changedSubsectionTexts(legacy).length) && (!modern || !textDraftV2Dirty(modern))) continue;
+      event.preventDefault();
+      event.stopPropagation();
+      setBlocked(group === "opening" ? `editor-${sectionId}` : `block-${group}`);
+      requestAnimationFrame(() => notice.current?.focus());
+      return;
+    }
+    if (blocked) setBlocked(undefined);
+  }
+  return <div className="editorial-section-content" onClickCapture={event => {
+    if (event.target instanceof Element && event.target.closest("summary[data-editorial-operation], button[type=submit], button:not([type])")) check(event);
+  }} onSubmitCapture={check}>
+    {blocked && <p className="editorial-save-notice" ref={notice} tabIndex={-1} role="status">
+      Salva il testo prima di continuare. <a href={`#${blocked}`} onClick={() => setBlocked(undefined)}>Vai alle modifiche</a>
+    </p>}
+    {children}
+  </div>;
+}
+
+export function EditorialSaveBar({ dirty, stale, pending, restored, error, storageFailed, draft, onRefresh, onDiscard }: {
+  dirty: boolean; stale: boolean; pending: boolean; restored: boolean; error?: string | null; storageFailed: boolean;
+  draft: unknown; onRefresh: () => void; onDiscard: () => void;
+}) {
+  const message = pending || !restored ? (pending ? "Salvataggio in corso" : "") : stale
+    ? "Il testo salvato è cambiato. La tua bozza è al sicuro."
+    : error ? "Errore di salvataggio" : dirty ? "Modifiche da salvare" : "Tutte le modifiche salvate";
+  return <div className="editorial-save-bar">
+    <button className="button" disabled={!dirty || stale || pending || !restored}>Salva modifiche</button>
+    <span className={!dirty && !stale && !pending && !error ? "editorial-save-ok" : undefined} role={stale || error ? "alert" : "status"}>{message}</span>
+    {dirty && (stale || error || storageFailed) && <details className="editorial-draft-recovery" open={stale || storageFailed || undefined}>
+      <summary>Recupera la bozza</summary>
+      {error && <p>{error}</p>}
+      {storageFailed && <p>Scarica una copia prima di ricaricare la pagina.</p>}
+      <div className="editorial-inline-actions">
+        <a download="bozza-editoriale.json" href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(draft))}`}>Scarica bozza</a>
+        {(stale || error) && <button type="button" disabled={pending} className="ghost-button" onClick={onRefresh}>Carica la versione salvata</button>}
+        <button type="button" disabled={pending} className="ghost-button" onClick={onDiscard}>Scarta bozza</button>
+      </div>
+    </details>}
+  </div>;
+}

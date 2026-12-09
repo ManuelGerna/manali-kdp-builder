@@ -25,7 +25,7 @@ export function EditorialImagesV2({ blocks, images, destinations }: {
 export function AddImageV2({ bookId, sectionId, subsectionId, chapter = false }: {
   bookId: string; sectionId: string; subsectionId?: string; chapter?: boolean;
 }) {
-  return <details className="editorial-image-add"><summary className="secondary-button">+ Aggiungi immagine {chapter ? "tra sottosezioni" : "al testo"}</summary>
+  return <details className="editorial-image-add" data-editorial-operation><summary className="ghost-button" data-editorial-operation>+ Aggiungi immagine {chapter ? "tra sottosezioni" : "al testo"}</summary>
     <EditorialImageForm bookId={bookId} sectionId={sectionId} subsectionId={subsectionId} chapter={chapter} v2 />
   </details>;
 }

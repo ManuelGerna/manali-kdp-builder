@@ -7,13 +7,14 @@ import { saveEditorialImageAction, uploadEditorialImageAction, deleteEditorialTe
 import { editorialImageStyle } from "@/lib/kdp/editorial-images";
 import type { KdpSectionBlock } from "@/lib/kdp/section-blocks";
 import { readImagePlacement } from "@/lib/kdp/editorial-image-placement";
+import { EditorialMenu } from "./editorial-controls";
 
 type ImageBlock = Pick<KdpSectionBlock, "id" | "book_id" | "section_id" | "editor_notes">;
 
-function Submit({ children, primary = false, uploading = false }: { children: React.ReactNode; primary?: boolean; uploading?: boolean }) {
+function Submit({ children, primary = false, uploading = false, destructive = false }: { children: React.ReactNode; primary?: boolean; uploading?: boolean; destructive?: boolean }) {
   const { pending } = useFormStatus();
   const busy = pending || uploading;
-  return <button className={primary ? "button editorial-image-submit" : "ghost-button"} disabled={busy}>{busy ? "Attendi…" : children}</button>;
+  return <button className={primary ? "button editorial-image-submit" : destructive ? "danger-button" : "ghost-button"} disabled={busy}>{busy ? "Attendi…" : children}</button>;
 }
 function Identity({ bookId, sectionId, blockId, subsectionId }: { bookId: string; sectionId: string; blockId?: string; subsectionId?: string }) {
   return <><EditorialRevisionInput /><input type="hidden" name="book_id" value={bookId} /><input type="hidden" name="section_id" value={sectionId} />
@@ -74,8 +75,10 @@ export function EditorialImageForm({ bookId, sectionId, subsectionId, block, sty
       <label className="editorial-image-description">Descrizione immagine (facoltativa)<input name="alt_text" maxLength={500} placeholder="Descrivi brevemente l’immagine" /></label></>}
     {v2 && !block && !chapter && <label>Posizione<select name="edge" defaultValue="after"><option value="before">Prima del testo</option><option value="after">Dopo il testo</option></select></label>}
     {v2 && (block || chapter) && <input type="hidden" name="edge" value={placement?.edge ?? "after"} />}
-    <label>Dimensione<select name="size" defaultValue={style.size}><option value="small">Piccola</option><option value="medium">Media</option><option value="text">Larghezza testo</option></select></label>
-    <label>Allineamento<select name="align" defaultValue={style.align}><option value="left">Sinistra</option><option value="center">Centro</option><option value="right">Destra</option></select></label>
+    {!block || styleOnly ? <>
+      <label>Dimensione<select name="size" defaultValue={style.size}><option value="small">Piccola</option><option value="medium">Media</option><option value="text">Larghezza testo</option></select></label>
+      <label>Allineamento<select name="align" defaultValue={style.align}><option value="left">Sinistra</option><option value="center">Centro</option><option value="right">Destra</option></select></label>
+    </> : <><input type="hidden" name="size" value={style.size} /><input type="hidden" name="align" value={style.align} /></>}
     <Submit primary uploading={uploading}>{styleOnly ? "Salva formato" : block ? "Sostituisci immagine" : "Carica immagine"}</Submit>
   </form>;
 }
@@ -85,20 +88,22 @@ export function EditorialImageNode({ block, url, alt, canMoveUp, canMoveDown, an
 }) {
   const identity = { bookId: block.book_id, sectionId: block.section_id, blockId: block.id };
   const preservePlacement = v2 || readImagePlacement(block.editor_notes) !== null;
-  return <div id={`${anchorPrefix}block-${block.id}`} className="editorial-text-node scroll-target">
-    <EditorialImagePreview notes={block.editor_notes} url={url} alt={alt} />
-    <div className="editorial-inline-actions">
-      {!v2 && (["up", "down"] as const).filter(d => d === "up" ? canMoveUp : canMoveDown).map(direction => <form action={moveEditorialTextAction} key={direction}><Identity {...identity} /><input type="hidden" name="direction" value={direction} /><Submit>{direction === "up" ? "Sposta sopra" : "Sposta sotto"}</Submit></form>)}
-      <details><summary>Sposta immagine</summary><form action={saveEditorialImageAction} className="editorial-inline-actions">
+  return <div id={`${anchorPrefix}block-${block.id}`} className="editorial-image-node scroll-target">
+    <EditorialMenu label={alt ? `Azioni immagine: ${alt}` : "Azioni immagine"}>
+    <div className="editorial-menu-options" data-editorial-operation>
+      <form action={saveEditorialImageAction} className="editorial-menu-options">
         <Identity {...identity} /><input type="hidden" name="image_v2" value="true" /><input type="hidden" name="operation" value="move_image" />
         <button className="ghost-button" name="destination" value="section|start">Sposta all’inizio della sezione</button>
         <button className="ghost-button" name="destination" value="section|end">Sposta alla fine della sezione</button>
-      </form></details>
-      {v2 && <form action={saveEditorialImageAction} className="editorial-image-position"><Identity {...identity} /><input type="hidden" name="image_v2" value="true" /><input type="hidden" name="operation" value="move_image" /><label>Sposta immagine<select name="destination" required defaultValue=""><option value="" disabled>Scegli posizione</option>{destinations.map(d => <option key={d.value} value={d.value}>{d.title}</option>)}</select></label><Submit>Sposta immagine</Submit></form>}
-      <form action={v2 ? saveEditorialImageAction : deleteEditorialTextAction} onSubmit={e => { if (!confirm("Eliminare questa immagine?")) e.preventDefault(); }}><Identity {...identity} />{v2 && <><input type="hidden" name="image_v2" value="true" /><input type="hidden" name="operation" value="delete_image" /></>}<Submit>Elimina immagine</Submit></form>
+      </form>
+      {!v2 && (["up", "down"] as const).filter(d => d === "up" ? canMoveUp : canMoveDown).map(direction => <form action={moveEditorialTextAction} key={direction}><Identity {...identity} /><input type="hidden" name="direction" value={direction} /><Submit>{direction === "up" ? "Sposta sopra" : "Sposta sotto"}</Submit></form>)}
+      {v2 && <details><summary>Scegli posizione</summary><form action={saveEditorialImageAction} className="editorial-image-position"><Identity {...identity} /><input type="hidden" name="image_v2" value="true" /><input type="hidden" name="operation" value="move_image" /><label>Posizione<select name="destination" required defaultValue=""><option value="" disabled>Scegli posizione</option>{destinations.map(d => <option key={d.value} value={d.value}>{d.title}</option>)}</select></label><Submit>Sposta immagine</Submit></form></details>}
+      <details><summary data-editorial-operation>Dimensione e allineamento</summary><EditorialImageForm {...identity} block={block} styleOnly v2={preservePlacement} /></details>
+      <details><summary data-editorial-operation>Sostituisci immagine</summary><EditorialImageForm {...identity} block={block} v2={preservePlacement} /></details>
+      <form action={v2 ? saveEditorialImageAction : deleteEditorialTextAction} onSubmit={e => { if (!confirm("Eliminare questa immagine?")) e.preventDefault(); }}><Identity {...identity} />{v2 && <><input type="hidden" name="image_v2" value="true" /><input type="hidden" name="operation" value="delete_image" /></>}<Submit destructive>Elimina immagine</Submit></form>
     </div>
-    <details><summary>Dimensione e allineamento</summary><EditorialImageForm {...identity} block={block} styleOnly v2={preservePlacement} /></details>
-    <details><summary>Sostituisci immagine</summary><EditorialImageForm {...identity} block={block} v2={preservePlacement} /></details>
+    </EditorialMenu>
+    <EditorialImagePreview notes={block.editor_notes} url={url} alt={alt} />
   </div>;
 }
 

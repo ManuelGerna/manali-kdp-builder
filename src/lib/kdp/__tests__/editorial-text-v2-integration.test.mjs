@@ -89,10 +89,10 @@ test('Production Builder opens only the converted canary in Tiptap and leaves th
   function renderSection(value) {
     return renderToStaticMarkup(React.createElement(Builder, { sections: [value], blocksBySection: new Map([[value.id, fixture.selectedRows]]) }));
   }
-  const before = renderSection(fixture.selectedSection); assert.equal((before.match(/aria-label="Editor testo continuo V2"/g) ?? []).length, 0);
-  const after = renderSection(fixture.storedSection); assert.equal((after.match(/aria-label="Editor testo continuo V2"/g) ?? []).length, 1);
-  assert.equal((after.match(/aria-label="Editor testo della sottosezione"/g) ?? []).length, fixture.selectedSection.settings.editorial_builder_v1.subsections.length - 1);
-  assert.equal((after.match(/aria-label="Editor testo introduttivo"/g) ?? []).length, 1);
+  const before = renderSection(fixture.selectedSection); assert.equal((before.match(/aria-label="Editor del testo"/g) ?? []).length, 0);
+  const after = renderSection(fixture.storedSection); assert.equal((after.match(/aria-label="Editor del testo"/g) ?? []).length, 1);
+  assert.equal((after.match(/aria-label="Editor della sottosezione"/g) ?? []).length, fixture.selectedSection.settings.editorial_builder_v1.subsections.length - 1);
+  assert.equal((after.match(/aria-label="Editor della sezione"/g) ?? []).length, 1);
 });
 
 test('Builder mounts continuous Tiptap segments with one save and no legacy editors per subsection/opening', () => {
@@ -104,11 +104,11 @@ test('Builder mounts continuous Tiptap segments with one save and no legacy edit
   const Builder = load('src/app/libri/[id]/contenuti/editorial-builder.tsx').EditorialBuilder;
   const html = renderToStaticMarkup(React.createElement(Builder, { sections: [section], blocksBySection: new Map([[section.id, blocks]]), textEditorV2Enabled: true }));
   const groups = section.settings.editorial_builder_v1.subsections.length + 1;
-  assert.equal((html.match(/aria-label="Editor testo continuo V2"/g) ?? []).length, groups);
-  const editors = html.match(/<section class="editorial-text-editor editorial-text-v2-editor"[\s\S]*?<\/section>/g) ?? [];
+  assert.equal((html.match(/aria-label="Editor del testo"/g) ?? []).length, groups);
+  const editors = html.match(/<section [^>]*class="editorial-text-editor editorial-text-v2-editor scroll-target"[\s\S]*?<\/section>/g) ?? [];
   assert.equal(editors.length, groups);
   for (const editor of editors) {
-    assert.equal((editor.match(/>Salva<\/button>/g) ?? []).length, 1);
+    assert.equal((editor.match(/>Salva modifiche<\/button>/g) ?? []).length, 1);
     assert.equal((editor.match(/name="expected_group"/g) ?? []).length, 1);
     assert.match(editor, /Carica immagine/);
   }

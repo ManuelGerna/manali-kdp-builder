@@ -223,9 +223,6 @@ export default async function BookContentsPage({
       compact
       actions={
         <>
-          <a className="button" href="#nuova-sezione">
-            + Nuova parte
-          </a>
           <Link className="secondary-button" href={`/libri/${book.id}/anteprima`}>
             Anteprima
           </Link>
@@ -237,6 +234,7 @@ export default async function BookContentsPage({
       </Suspense>
 
       <div className="editorial-builder-layout">
+        {!mapState.error && !mapState.needsBootstrap && blocksResult.data ? <CreateEditorialSectionPanel bookId={book.id} initiallyOpen={sections.length === 0} /> : null}
         {pageMessage ? (
           <p
             className={`form-note form-note-${pageMessage.error ? "error" : "success"}`}
@@ -260,7 +258,7 @@ export default async function BookContentsPage({
             description="Inizia da un'introduzione, un capitolo o una conclusione."
           />
         ) : (
-          <>{!cleanupComplete && <p role="status">Pulizia Storage in attesa. I file restano tracciati e verranno rimossi al prossimo tentativo.</p>}
+          <>{!cleanupComplete && <p role="status">La rimozione di alcuni file è in attesa. Il sistema riproverà alla prossima apertura.</p>}
           {assets.error && <p role="alert">{assets.error}</p>}
           <EditorialImageRecovery bookId={book.id}
             assets={(assets.data ?? []).filter(asset => asset.prompt === "editorial-image-v1:pending")}
@@ -281,7 +279,6 @@ export default async function BookContentsPage({
           /></>
         )}
 
-        {!mapState.error && !mapState.needsBootstrap && blocksResult.data ? <CreateEditorialSectionPanel bookId={book.id} initiallyOpen={sections.length === 0} /> : null}
       </div>
     </AppShell>
   );

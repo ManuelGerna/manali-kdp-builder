@@ -120,7 +120,10 @@ test('Actual Builder and preview routes send Diario Allenamento to imported page
 
 
 test('Image node renders private preview with original proportions and upload/replace/move/delete controls',()=>{
- const {EditorialImageNode}=load('src/app/libri/[id]/contenuti/editorial-image-forms.tsx');
+ const disclosure=load('src/app/libri/[id]/contenuti/editorial-disclosure.tsx');
+ const opened=editorialTestRuntime({'./editorial-disclosure':{...disclosure,EditorialDisclosure:props=>
+  React.createElement('details',{className:props.className,open:true},props.children)}});
+ const {EditorialImageNode}=opened('src/app/libri/[id]/contenuti/editorial-image-forms.tsx');
  const block={...f.blocks[0],id:'image-fixture',block_type:'image',asset_id:'asset',editor_notes:JSON.stringify({size:'medium',align:'right'})};
  const html=render(React.createElement(EditorialImageNode,{block,url:'https://example.invalid/private-signed.png',alt:'Figura esterna',canMoveUp:true,canMoveDown:true}));
  assert.match(html,/width:66%/);assert.match(html,/height:auto/);assert.match(html,/alt="Figura esterna"/);
@@ -149,7 +152,7 @@ test('Subsection text editor is one continuous surface with one save, immutable 
   {...base,id:'p2',block_type:'text',body:'Ultimo paragrafo'}];
  const html=render(React.createElement(EditorialSubsectionTextEditor,{bookId:'book',sectionId:'section',subsectionId:'marker',revision:3,blocks,
   images:{asset:{url:'https://example.invalid/signed.png',alt:'Figura'}}}));
- assert.equal((html.match(/>Salva sottosezione</g)||[]).length,1);
+ assert.equal((html.match(/>Salva modifiche</g)||[]).length,1);
  assert.equal((html.match(/<textarea/g)||[]).length,1);
  assert.equal((html.match(/class="editorial-v2-segment"/g)||[]).length,2);
  assert.deepEqual([...html.matchAll(/data-editorial-block="([^"]+)"/g)].map(m=>m[1]),['p1','image','label','p2']);
@@ -170,9 +173,9 @@ test('Every introductory group in the real Builder uses one unified save with no
  });
  const Builder=openLoad('src/app/libri/[id]/contenuti/editorial-builder.tsx').EditorialBuilder;
  const html=render(React.createElement(Builder,{sections,blocksBySection:grouped}));
- assert.equal((html.match(/aria-label="Editor testo introduttivo"/g)||[]).length,15);
- assert.equal((html.match(/>Salva testo</g)||[]).length,15);
- assert.doesNotMatch(html,/Modifica testo<|Modifica testo introduttivo|>Salva sottosezione</);
+ assert.equal((html.match(/aria-label="Editor della sezione"/g)||[]).length,15);
+ assert.equal((html.match(/>Salva modifiche</g)||[]).length,15);
+ assert.doesNotMatch(html,/Organizza paragrafi e immagini|Modifica testo introduttivo|Scarica bozza/);
  const nodeIds=[...html.matchAll(/data-editorial-block="([^"]+)"/g)].map(m=>m[1]);
  const expected=sections.flatMap(section=>{
   const markers=new Set(section.settings.editorial_builder_v1.subsections.map(s=>s.heading_block_id));
@@ -183,9 +186,10 @@ test('Every introductory group in the real Builder uses one unified save with no
  for(const section_type of ['introduction','chapter','chapter_text']) {
   const empty={...sections[0],section_type,body:null};
   const emptyHtml=render(React.createElement(Builder,{sections:[empty],blocksBySection:new Map([[empty.id,[]]])}));
-  assert.equal((emptyHtml.match(/>Salva testo</g)||[]).length,1);
-  assert.match(emptyHtml,/\+ Aggiungi fotografia o immagine/);
+  assert.equal((emptyHtml.match(/>Salva modifiche</g)||[]).length,1);
+  assert.match(emptyHtml,/\+ Aggiungi immagine/);
   assert.match(emptyHtml,/name="changes" value="\[\]"/);
+  assert.match(emptyHtml,/class="editorial-v2-segment"/);
  }
 });
 
@@ -197,7 +201,7 @@ test('General, chapter and special-section editors keep existing section body an
   const base={...f.blocks[0],section_id:section.id,title:null};
   const blocks=[{...base,id:'p1',body:'Primo'}, {...base,id:'image',block_type:'image',asset_id:'asset',body:null}, {...base,id:'p2',body:'Ultimo'}];
   const html=render(React.createElement(EditorialOpeningTextEditor,{section,blocks,revision:2,destinations:[],images:{asset:{url:'https://example.invalid/signed.png',alt:'Figura'}}}));
-  assert.equal((html.match(/>Salva testo</g)||[]).length,1);
+  assert.equal((html.match(/>Salva modifiche</g)||[]).length,1);
   assert.equal((html.match(/class="editorial-v2-segment"/g)||[]).length,2);
   assert.deepEqual([...html.matchAll(/data-editorial-block="([^"]+)"/g)].map(m=>m[1]),[section.id,'p1','image','p2']);
   assert.match(html,/height:auto/);
@@ -208,7 +212,8 @@ test('General, chapter and special-section editors keep existing section body an
 test('Editorial section metadata form omits body instead of resubmitting or trimming introductory text',()=>{
  const {EditEditorialSectionForm}=load('src/app/libri/[id]/contenuti/editorial-builder-forms.tsx');
  const section={...sections[0],body:'  Opening\r\n  '};
- const html=render(React.createElement(EditEditorialSectionForm,{section,hideBody:true}));
+ const html=render(React.createElement(EditEditorialSectionForm,{section,mode:"title"}));
  assert.doesNotMatch(html,/name="body"|Testo introduttivo/);
- const legacy=render(React.createElement(EditEditorialSectionForm,{section}));assert.match(legacy,/name="body"/);
+ const settings=render(React.createElement(EditEditorialSectionForm,{section,mode:"settings"}));
+ assert.doesNotMatch(settings,/name="body"|name="title"/); assert.match(settings,/name="include_in_toc"/);
 });

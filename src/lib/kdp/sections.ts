@@ -34,6 +34,8 @@ export type SectionInput = {
 export type UpdateSectionInput = Omit<SectionInput, "body"> & {
   body?: string | null;
   sectionId: string;
+  editorialMode?: "title" | "settings";
+  expectedUpdatedAt?: string;
 };
 
 export type MoveSectionDirection = "up" | "down";
@@ -198,24 +200,24 @@ export async function updateSection(
   supabase: KdpSupabaseClient,
   input: UpdateSectionInput,
 ): Promise<RepositoryResult<{ sectionId: string }>> {
-  const { data, error } = await supabase
+  const query = supabase
     .from("kdp_sections")
     .update({
-      section_type: input.sectionType,
-      title: input.title,
-      subtitle: input.subtitle,
-      ...(input.body !== undefined ? { body: input.body } : {}),
-      include_in_toc: input.includeInToc,
-      section_status: input.sectionStatus,
-      page_break_before: input.pageBreakBefore,
-      layout_preset: input.layoutPreset,
-      editor_notes: input.editorNotes,
+      ...(!input.editorialMode ? {
+        section_type: input.sectionType,
+        ...(input.body !== undefined ? { body: input.body } : {}),
+        section_status: input.sectionStatus,
+        layout_preset: input.layoutPreset,
+        editor_notes: input.editorNotes,
+      } : {}),
+      ...(input.editorialMode !== "settings" ? { title: input.title, subtitle: input.subtitle } : {}),
+      ...(input.editorialMode !== "title" ? { include_in_toc: input.includeInToc, page_break_before: input.pageBreakBefore } : {}),
       ...getUpdateOwnershipFields(input.actor),
     })
     .eq("book_id", input.bookId)
-    .eq("id", input.sectionId)
-    .select("id")
-    .maybeSingle();
+    .eq("id", input.sectionId);
+  if (input.expectedUpdatedAt) query.eq("updated_at", input.expectedUpdatedAt);
+  const { data, error } = await query.select("id").maybeSingle();
 
   if (error) {
     logSectionError("update_section", error, {
@@ -236,7 +238,7 @@ export async function updateSection(
   if (!data) {
     return {
       data: null,
-      error: "Sezione non trovata o non accessibile.",
+      error: input.expectedUpdatedAt ? "La sezione è cambiata. Riaprila prima di riprovare." : "Sezione non trovata o non accessibile.",
     };
   }
 

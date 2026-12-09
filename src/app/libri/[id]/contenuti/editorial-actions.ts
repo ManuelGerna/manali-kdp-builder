@@ -98,11 +98,20 @@ export async function saveEditorialSubsectionTextAction(_state: EditorialTextSav
     const c = await context(form);
     const subsectionId = optional(form, "subsection_id");
     if (subsectionId && !c.map.subsections.some(sub => sub.heading_block_id === subsectionId)) throw new Error("Sottosezione non disponibile. La bozza è conservata.");
+    const firstText = changes.length === 1 && changes[0].block_id === "new-text" ? changes[0] : null;
+    if (firstText && (!firstText.body?.trim() || firstText.title !== null || firstText.expected_body !== null || firstText.expected_title !== null)) {
+      return { status: "error", message: "Inserisci del testo prima di salvare." };
+    }
     const result = await applyEditorialChange(c.client, { bookId: c.bookId, sectionId: c.sectionId,
       revision: c.map.revision, order: c.blocks.map(block => block.id),
-      change: { operation: "update_text_batch", subsection_id: subsectionId, changes } });
+      change: firstText ? { operation: "add_text", subsection_id: subsectionId, body: firstText.body } :
+        { operation: "update_text_batch", subsection_id: subsectionId, changes } });
     if (result.error) return { status: "error", message: `${result.message} La bozza è conservata.` };
     const receipt = result.data as { revision?: number; updated?: number } | null;
+    if (firstText && receipt?.revision === c.map.revision + 1) {
+      refresh(c.bookId);
+      return { status: "saved", message: "Testo salvato.", revision: receipt.revision, expectedRevision: c.map.revision, saved: changes };
+    }
     if (!receipt || !Number.isInteger(receipt.revision) || !Number.isInteger(receipt.updated)) {
       return { status: "error", message: "Salvataggio non confermato. La bozza è conservata: verifica il contenuto prima di riprovare." };
     }

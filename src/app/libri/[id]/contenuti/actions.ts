@@ -621,10 +621,13 @@ export async function updateSectionAction(
     };
   }
 
+  const editorialMode = formData.get("editorial_mode");
   const result = await updateSection(supabase, {
     actor,
     bookId,
     sectionId,
+    ...(editorialMode === "title" || editorialMode === "settings"
+      ? { editorialMode, expectedUpdatedAt: getString(formData, "expected_updated_at") } : {}),
     sectionType,
     title: getOptionalText(formData, "title"),
     subtitle: getOptionalText(formData, "subtitle"),

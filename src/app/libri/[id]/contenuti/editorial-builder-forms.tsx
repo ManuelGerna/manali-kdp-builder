@@ -21,7 +21,7 @@ const EMPTY_SECTION_STATE: SectionFormState = { message: null };
 
 export function CreateEditorialSectionPanel({ bookId, initiallyOpen }: { bookId: string; initiallyOpen: boolean }) {
   return <EditorialDisclosure className="editorial-new-section scroll-target" id="nuova-sezione" open={initiallyOpen}>
-    <summary className="button">+ Aggiungi una parte al libro</summary>
+    <summary className="button">+ Nuova parte</summary>
     <CreateEditorialSectionForm bookId={bookId} />
   </EditorialDisclosure>;
 }
@@ -89,8 +89,8 @@ export function CreateEditorialSectionForm({ bookId }: { bookId: string }) {
   );
 }
 
-export function EditEditorialSectionForm({ section, fieldSuffix = "section", hideBody = false }: { section: KdpSection; fieldSuffix?: string; hideBody?: boolean }) {
-  const draft = useEditorialDraftForm(`section:${section.id}:${section.updated_at}`);
+export function EditEditorialSectionForm({ section, mode }: { section: KdpSection; mode: "title" | "settings" }) {
+  const draft = useEditorialDraftForm(`section:${section.id}:${section.updated_at}:${mode}`);
   const initialState: SectionFormState = {
     message: null,
     fields: {
@@ -111,6 +111,8 @@ export function EditEditorialSectionForm({ section, fieldSuffix = "section", hid
     <form {...draft} action={formAction} className="form-grid editorial-compact-form">
       <input name="book_id" type="hidden" value={section.book_id} />
       <input name="section_id" type="hidden" value={section.id} />
+      <input name="editorial_mode" type="hidden" value={mode} />
+      <input name="expected_updated_at" type="hidden" value={section.updated_at} />
       <EditorialRevisionInput />
       <input name="return_to" type="hidden" value={`#section-${section.id}`} />
       <input name="section_type" type="hidden" value={section.section_type} />
@@ -124,26 +126,26 @@ export function EditEditorialSectionForm({ section, fieldSuffix = "section", hid
         </p>
       ) : null}
 
-      <div className="field">
-        <label htmlFor={`editorial_title_${section.id}_${fieldSuffix}`}>Titolo</label>
+      {mode === "title" ? <><div className="field">
+        <label htmlFor={`editorial_title_${section.id}`}>Titolo</label>
         <input
           defaultValue={state.fields?.title ?? section.title ?? ""}
-          id={`editorial_title_${section.id}_${fieldSuffix}`}
+          id={`editorial_title_${section.id}`}
           name="title"
           required={section.section_type !== "introduction"}
         />
       </div>
 
       <div className="field">
-        <label htmlFor={`editorial_subtitle_${section.id}_${fieldSuffix}`}>Sottotitolo</label>
+        <label htmlFor={`editorial_subtitle_${section.id}`}>Sottotitolo</label>
         <input
           defaultValue={state.fields?.subtitle ?? section.subtitle ?? ""}
-          id={`editorial_subtitle_${section.id}_${fieldSuffix}`}
+          id={`editorial_subtitle_${section.id}`}
           name="subtitle"
           placeholder="Facoltativo"
         />
       </div>
-
+      </> : <>
       <label className="checkbox-field">
         <input name="include_in_toc" type="checkbox" defaultChecked={state.fields?.include_in_toc === "true"} />
         Includi nell’indice
@@ -153,15 +155,7 @@ export function EditEditorialSectionForm({ section, fieldSuffix = "section", hid
         Inizia su una nuova pagina
       </label>
 
-      {!hideBody && <div className="field">
-        <label htmlFor={`editorial_body_${section.id}_${fieldSuffix}`}>Testo introduttivo</label>
-        <textarea
-          defaultValue={state.fields?.body ?? section.body ?? ""}
-          id={`editorial_body_${section.id}_${fieldSuffix}`}
-          name="body"
-          placeholder="Testo facoltativo prima delle sottosezioni"
-        />
-      </div>}
+      </>}
 
       <SubmitButton label="Salva" pendingLabel="Salvataggio..." />
       <button className="ghost-button" type="reset">Annulla modifiche</button>
