@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { Fragment } from "react";
 import { useEditorialTextDraftCache } from "./editorial-disclosure";
 import { saveEditorialSubsectionTextAction, type EditorialTextSaveState } from "./editorial-actions";
 import { EditorialImageNode, EditorialImagePreview } from "./editorial-image-forms";
@@ -11,6 +12,7 @@ import { TextSegment } from "./editorial-text-v2-editor";
 import { acknowledgeTextDraft, bodyRunDocument, changedSubsectionTexts, createSubsectionTextDraft, editBodyRun, editSubsectionTextDraft,
   isEditableTextBlock, readSubsectionTextDraft, textDraftIsStale, type TextSnapshot } from "@/lib/kdp/editorial-text-editor";
 import type { KdpSectionBlock } from "@/lib/kdp/section-blocks";
+import { leadingEditorialImages, readImagePlacement } from "@/lib/kdp/editorial-image-placement";
 
 function LiteralText({ value, title, label, readOnly, onChange }: {
   value: string; title?: boolean; label: string; readOnly: boolean; onChange: (value: string) => void;
@@ -46,9 +48,9 @@ function writingUnits(blocks: WritingBlock[]) {
 
 const EMPTY_TEXT: WritingBlock = { id: "new-text", block_type: "text", title: null, body: null, asset_id: null, editor_notes: null };
 
-export function EditorialSubsectionTextEditor({ bookId, sectionId, subsectionId, revision, blocks: persisted, images = {}, destinations = [], children }: {
+export function EditorialSubsectionTextEditor({ bookId, sectionId, subsectionId, revision, blocks: persisted, images = {}, destinations = [], markerBody, children }: {
   bookId: string; sectionId: string; subsectionId: string | null; revision: number; blocks: WritingBlock[];
-  images?: Record<string, { url?: string; alt?: string }>; destinations?: { id: string; title: string }[]; children?: ReactNode;
+  images?: Record<string, { url?: string; alt?: string }>; destinations?: { id: string; title: string }[]; markerBody?: string; children?: ReactNode;
 }) {
   const blocks = useMemo(() => persisted.some(isEditableTextBlock) ? persisted : [...persisted, EMPTY_TEXT], [persisted]);
   const cache = useEditorialTextDraftCache();
@@ -65,6 +67,12 @@ export function EditorialSubsectionTextEditor({ bookId, sectionId, subsectionId,
   const stale = textDraftIsStale(draft, blocks, revision);
   const liveBlocks = new Map(blocks.map(block => [block.id, block]));
   const units = writingUnits(draft.blocks.map(block => ({ ...liveBlocks.get(block.id), ...block })));
+  const markerIndex = markerBody ? leadingEditorialImages(draft.blocks) : -1;
+  const chapterImages = new Set(draft.blocks.filter(block => block.block_type === "image" &&
+    readImagePlacement(block.editor_notes)?.scope === "chapter").map(block => block.id));
+  const moveIds = draft.blocks.filter(block => block.id !== EMPTY_TEXT.id && !chapterImages.has(block.id) &&
+    (block.block_type !== "section_body" || block.body)).map(block => block.id);
+  if (markerBody) moveIds.splice(markerIndex, 0, "opening-text");
 
   useEffect(() => {
     let saved = cache?.get(storageKey);
@@ -105,7 +113,11 @@ export function EditorialSubsectionTextEditor({ bookId, sectionId, subsectionId,
     <div className="editorial-writing-surface" role="group" aria-label="Testo e immagini">
       {units.map((unit, index) => {
         const block = unit[0];
-        return <div key={block.id} id={`block-${block.id}`} data-editorial-block={block.id} className="editorial-writing-node scroll-target">
+        const siblings = chapterImages.has(block.id) ? [...chapterImages] : moveIds;
+        const position = siblings.indexOf(block.id);
+        return <Fragment key={block.id}>
+        {index === markerIndex && <p className="editorial-prose">{markerBody}</p>}
+        <div id={`block-${block.id}`} data-editorial-block={block.id} className="editorial-writing-node scroll-target">
         {unit.slice(1).map(row => <span key={row.id} id={`block-${row.id}`} data-editorial-block={row.id} className="scroll-target" />)}
         {isEditableTextBlock(block) ? <>
           {unit.some(row => row.id !== sectionId && row.id !== EMPTY_TEXT.id) && <div className="editorial-writing-tools">
@@ -135,10 +147,11 @@ export function EditorialSubsectionTextEditor({ bookId, sectionId, subsectionId,
             onChange={doc => setDraft(current => editBodyRun(current, unit, doc))} />}
         </> : block.block_type === "image" ? <div contentEditable={false}>
           <EditorialImageNode block={{ ...block, book_id: bookId, section_id: sectionId }}
-            {...images[block.asset_id ?? ""]} canMoveUp={index > 0} canMoveDown={index < units.length - 1} anchorPrefix="image-" />
+            {...images[block.asset_id ?? ""]} canMoveUp={position > 0} canMoveDown={position >= 0 && position < siblings.length - 1} anchorPrefix="image-" />
         </div> : block.block_type === "image_prompt" ? <EditorialImagePreview notes={block.editor_notes}
           {...images[block.asset_id ?? ""]} /> : <p className="editorial-prose">{block.title}{block.title && block.body ? "\n" : ""}{block.body}</p>}
-      </div>; })}
+      </div></Fragment>; })}
+      {markerIndex === units.length && <p className="editorial-prose">{markerBody}</p>}
     </div>
     <form id={formId} action={formAction} onSubmit={event => { if (!dirty || stale || !restored) event.preventDefault(); }}>
       <input type="hidden" name="book_id" value={bookId} /><input type="hidden" name="section_id" value={sectionId} />

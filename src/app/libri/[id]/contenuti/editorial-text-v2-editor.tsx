@@ -11,8 +11,7 @@ import { saveEditorialTextV2Action, type EditorialTextV2SaveState } from "./edit
 import { EditorialGroupV2View } from "./editorial-text-v2-render";
 import { EditorialImageNode } from "./editorial-image-forms";
 import { EditorialSaveBar } from "./editorial-controls";
-import { readImagePlacement } from "@/lib/kdp/editorial-image-placement";
-import type { ImageDestination } from "./editorial-images-v2";
+import { imageMoveUnitsV2, readImagePlacement } from "@/lib/kdp/editorial-image-placement";
 
 export function TextSegment({ doc, readOnly, onChange, onFocus, allowBold = true }: {
   doc: LiteralDocument; readOnly: boolean; onChange: (doc: LiteralDocument) => void; onFocus?: (editor: Editor) => void;
@@ -44,10 +43,9 @@ export function TextSegment({ doc, readOnly, onChange, onFocus, allowBold = true
 }
 
 const initial: EditorialTextV2SaveState = { status: "idle", message: null };
-export function EditorialTextV2Editor({ bookId, sectionId, revision, group, images = {}, children, imageDestinations = [] }: {
+export function EditorialTextV2Editor({ bookId, sectionId, revision, group, images = {}, children }: {
   bookId: string; sectionId: string; revision: number; group: EditorialTextGroupV2;
   images?: Record<string, { url?: string; alt?: string }>; children?: ReactNode;
-  imageDestinations?: ImageDestination[];
 }) {
   const cache = useEditorialTextV2DraftCache();
   const key = `editorial-text-v2:${bookId}:${sectionId}:${group.subsection_id ?? "opening"}`;
@@ -59,6 +57,7 @@ export function EditorialTextV2Editor({ bookId, sectionId, revision, group, imag
   const dirty = textDraftV2Dirty(draft);
   const stale = textDraftV2Stale(draft, group, revision);
   const textNodes = draft.group.nodes.filter(n => n.kind === "text");
+  const moveUnits = imageMoveUnitsV2(draft.group);
   const hasText = textNodes.some(n => n.source_ids.length || n.doc.content.length);
   const firstAfterImage = draft.group.nodes.findIndex(n => n.kind === "block" &&
     readImagePlacement(draft.group.source.blocks.find(b => b.id === n.id)?.editor_notes ?? null)?.edge === "after");
@@ -94,11 +93,10 @@ export function EditorialTextV2Editor({ bookId, sectionId, revision, group, imag
           const block = draft.group.source.blocks.find(b => b.id === node.id)!;
           if (block.block_type !== "image") return <EditorialGroupV2View key={node.id} group={{ ...draft.group, nodes: [node] }} images={images} />;
           if (readImagePlacement(block.editor_notes)?.scope === "chapter") return null;
+          const position = moveUnits.findIndex(unit => unit.id === block.id);
           return <div key={node.id}>
-            <EditorialImageNode block={block} {...images[block.asset_id ?? ""]} canMoveUp={false} canMoveDown={false} v2 destinations={[
-              ...imageDestinations,
-              ...draft.group.source.blocks.filter(b => b.block_type === "image" && b.id !== block.id && readImagePlacement(b.editor_notes)).map((b, i) => ({ value: `image|${b.id}|before`, title: `Prima dell’immagine ${i + 1}` })),
-            ]} />
+            <EditorialImageNode block={block} {...images[block.asset_id ?? ""]} canMoveUp={position > 0}
+              canMoveDown={position >= 0 && position < moveUnits.length - 1} v2 />
           </div>;
         })())}
     </div>

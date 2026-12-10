@@ -127,7 +127,7 @@ test('Image node renders private preview with original proportions and upload/re
  const block={...f.blocks[0],id:'image-fixture',block_type:'image',asset_id:'asset',editor_notes:JSON.stringify({size:'medium',align:'right'})};
  const html=render(React.createElement(EditorialImageNode,{block,url:'https://example.invalid/private-signed.png',alt:'Figura esterna',canMoveUp:true,canMoveDown:true}));
  assert.match(html,/width:66%/);assert.match(html,/height:auto/);assert.match(html,/alt="Figura esterna"/);
- for(const label of ['Sposta sopra','Sposta sotto','Sposta all’inizio della sezione','Sposta alla fine della sezione','Elimina immagine','Sostituisci immagine','Salva formato','image/png,image/jpeg']) assert.ok(html.includes(label),label);
+ for(const label of ['Sposta sopra','Sposta sotto','Sposta all’inizio','Sposta alla fine','Elimina immagine','Sostituisci immagine','Salva formato','image/png,image/jpeg']) assert.ok(html.includes(label),label);
  assert.ok(!html.includes('object-fit:cover'));
 });
 

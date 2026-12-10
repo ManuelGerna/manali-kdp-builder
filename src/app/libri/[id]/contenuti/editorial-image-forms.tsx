@@ -88,9 +88,8 @@ export function EditorialImageForm({ bookId, sectionId, subsectionId, block, sty
     <Submit primary pending={pending}>{styleOnly ? "Salva formato" : block ? "Sostituisci immagine" : "Carica immagine"}</Submit>
   </form>;
 }
-export function EditorialImageNode({ block, url, alt, canMoveUp, canMoveDown, anchorPrefix = "", v2 = false, destinations = [] }: {
+export function EditorialImageNode({ block, url, alt, canMoveUp, canMoveDown, anchorPrefix = "", v2 = false }: {
   block: ImageBlock; url?: string; alt?: string; canMoveUp: boolean; canMoveDown: boolean; anchorPrefix?: string; v2?: boolean;
-  destinations?: { value: string; title: string }[];
 }) {
   const identity = { bookId: block.book_id, sectionId: block.section_id, blockId: block.id };
   const preservePlacement = v2 || readImagePlacement(block.editor_notes) !== null;
@@ -100,12 +99,12 @@ export function EditorialImageNode({ block, url, alt, canMoveUp, canMoveDown, an
     <EditorialMenu label={alt ? `Azioni immagine: ${alt}` : "Azioni immagine"}>
     <div className="editorial-menu-options" data-editorial-operation>
       <form onSubmit={submitCommand} method="post" className="editorial-menu-options">
-        <Identity {...identity} /><input type="hidden" name="image_v2" value="true" /><input type="hidden" name="operation" value="move_image" />
-        <button className="ghost-button" name="destination" value="section|start" disabled={pending}>Sposta all’inizio della sezione</button>
-        <button className="ghost-button" name="destination" value="section|end" disabled={pending}>Sposta alla fine della sezione</button>
+        <Identity {...identity} /><input type="hidden" name="operation" value="move_image" />
+        <button className="ghost-button" name="direction" value="first" disabled={pending || !canMoveUp}>Sposta all’inizio</button>
+        <button className="ghost-button" name="direction" value="last" disabled={pending || !canMoveDown}>Sposta alla fine</button>
+        <button className="ghost-button" name="direction" value="up" disabled={pending || !canMoveUp}>Sposta sopra</button>
+        <button className="ghost-button" name="direction" value="down" disabled={pending || !canMoveDown}>Sposta sotto</button>
       </form>
-      {!v2 && (["up", "down"] as const).filter(d => d === "up" ? canMoveUp : canMoveDown).map(direction => <form onSubmit={submitCommand} method="post" key={direction}><Identity {...identity} /><input type="hidden" name="operation" value="move_image" /><input type="hidden" name="direction" value={direction} /><Submit pending={pending}>{direction === "up" ? "Sposta sopra" : "Sposta sotto"}</Submit></form>)}
-      {v2 && <details><summary>Scegli posizione</summary><form onSubmit={submitCommand} method="post" className="editorial-image-position"><Identity {...identity} /><input type="hidden" name="image_v2" value="true" /><input type="hidden" name="operation" value="move_image" /><label>Posizione<select name="destination" required defaultValue=""><option value="" disabled>Scegli posizione</option>{destinations.map(d => <option key={d.value} value={d.value}>{d.title}</option>)}</select></label><Submit pending={pending}>Sposta immagine</Submit></form></details>}
       <details><summary data-editorial-operation>Dimensione e allineamento</summary><EditorialImageForm {...identity} block={block} styleOnly v2={preservePlacement} /></details>
       <details><summary data-editorial-operation>Sostituisci immagine</summary><EditorialImageForm {...identity} block={block} v2={preservePlacement} /></details>
       <form onSubmit={submitCommand} method="post"><Identity {...identity} />{v2 && <input type="hidden" name="image_v2" value="true" />}<input type="hidden" name="operation" value="delete_image" /><Submit destructive pending={pending}>Elimina immagine</Submit></form>

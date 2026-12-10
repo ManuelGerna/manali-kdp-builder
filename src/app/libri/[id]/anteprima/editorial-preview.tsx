@@ -109,23 +109,22 @@ export function EditorialPreview({ sections, blocks, images = {} }: { sections: 
                     {openingBlocks.slice(leading).filter(isEditorialPreviewBlock).map(block => <PreviewText block={block} key={block.id} images={images} />)}
                   </>}
 
-                  {hierarchy.subsections.map((subsection) => (
+                  {hierarchy.subsections.map((subsection) => {
+                    const leading = leadingEditorialImages(subsection.blocks);
+                    return (
                     <section
                       className="book-preview-subsection"
                       id={`preview-subsection-${subsection.marker.id}`}
                       key={subsection.marker.id}
                     >
                       {subsection.marker.print_visibility === "print" ? <h3>{subsection.marker.title}</h3> : null}
-                      {subsection.text.format === "v1" && subsection.marker.print_visibility === "print" && subsection.marker.body ? (
-                        <PreviewParagraphs text={subsection.marker.body} className="book-preview-lead" />
-                      ) : null}
-                      {subsection.text.format === "v2" ? <EditorialGroupV2View group={subsection.text.group} images={images} print /> : subsection.blocks
-                        .filter(isEditorialPreviewBlock)
-                        .map((block) => (
-                          <PreviewText block={block} key={block.id} images={images} />
-                        ))}
+                      {subsection.text.format === "v2" ? <EditorialGroupV2View group={subsection.text.group} images={images} print /> : <>
+                        {subsection.blocks.slice(0, leading).filter(isEditorialPreviewBlock).map(block => <PreviewText block={block} key={block.id} images={images} />)}
+                        {subsection.marker.print_visibility === "print" && <PreviewParagraphs text={subsection.marker.body} className="book-preview-lead" />}
+                        {subsection.blocks.slice(leading).filter(isEditorialPreviewBlock).map(block => <PreviewText block={block} key={block.id} images={images} />)}
+                      </>}
                     </section>
-                  ))}
+                  );})}
                 </article>
               );
             })}

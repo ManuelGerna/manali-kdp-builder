@@ -17,7 +17,7 @@ import { cleanupEditorialImages } from "@/lib/kdp/editorial-image-storage";
 import { parseTextChanges, type TextChange } from "@/lib/kdp/editorial-text-editor";
 import { parseEditorialGroupV2, readEditorialSectionText, sameEditorialJson, type EditorialTextGroupV2 } from "@/lib/kdp/editorial-text-v2";
 import { editorialTextV2LocalEnabled, isEditorialTextV2Canary } from "@/lib/kdp/editorial-text-v2-gate";
-import { planEditorialImagePlacement, readImagePlacement, type ImagePlacement } from "@/lib/kdp/editorial-image-placement";
+import { planEditorialImageMove, planEditorialImagePlacement, readImagePlacement, type ImagePlacement } from "@/lib/kdp/editorial-image-placement";
 import type { KdpSectionBlock } from "@/lib/kdp/section-blocks";
 
 const field = (form: FormData, key: string) => String(form.get(key) ?? "");
@@ -206,50 +206,34 @@ async function saveEditorialImage(form: FormData) {
   try {
     const c = await context(form);
     const operation = field(form, "operation");
-    const imageV2 = field(form, "image_v2") === "true";
+    const imageV2 = operation === "move_image" || field(form, "image_v2") === "true";
     if (!["add_image", "replace_image", "style_image", "discard_image_upload", "move_image", "delete_image"].includes(operation)) throw new Error("Operazione non valida.");
     const original = c.blocks.find(b => b.id === field(form, "block_id"));
     if (imageV2 && operation !== "add_image" && original?.block_type !== "image") throw new Error("Immagine non disponibile.");
-    const legacyControls = !imageV2 && (operation === "move_image" || operation === "delete_image");
-    let legacyChange: Json | undefined;
-    if (legacyControls) {
-      if (original?.block_type !== "image") throw new Error("Immagine non disponibile.");
-      const direction = field(form, "direction");
-      if (operation === "move_image" && direction !== "up" && direction !== "down") throw new Error("Spostamento non valido.");
-      legacyChange = operation === "move_image" && (direction === "up" || direction === "down")
-        ? { operation: "reorder", order: planEditorialTextMove(c.blocks, original.id, direction, c.map) }
-        : { operation: "delete_text", block_id: original.id };
-    }
-    const size = field(form, "size") || (imageV2 || legacyControls ? "text" : ""); const align = field(form, "align") || (imageV2 || legacyControls ? "center" : "");
+    const legacyDelete = !imageV2 && operation === "delete_image";
+    if (legacyDelete && original?.block_type !== "image") throw new Error("Immagine non disponibile.");
+    const size = field(form, "size") || (imageV2 || legacyDelete ? "text" : ""); const align = field(form, "align") || (imageV2 || legacyDelete ? "center" : "");
     if (!["small", "medium", "text"].includes(size) || !["left", "center", "right"].includes(align)) throw new Error("Dimensione o allineamento non valido.");
     let imagePlan: ReturnType<typeof planEditorialImagePlacement> | undefined;
     let placement: ImagePlacement | null = null;
     let imageId: string | undefined;
-    let beforeImageId: string | null = null;
     if (imageV2) {
       imageId = original?.id ?? crypto.randomUUID();
       placement = original ? readImagePlacement(original.editor_notes) ?? { scope: "group", subsection_id: null, edge: "after" } :
         { scope: field(form, "scope") === "chapter" ? "chapter" : "group", subsection_id: optional(form, "subsection_id"), edge: field(form, "edge") === "before" ? "before" : "after" };
       if (operation === "move_image") {
-        const [scope, target, edge] = field(form, "destination").split("|");
-        if (scope === "section" && (target === "start" || target === "end")) {
-          placement = { scope: "group", subsection_id: target === "end" ? c.map.subsections.at(-1)?.heading_block_id ?? null : null,
-            edge: target === "start" ? "before" : "after" };
-        } else if (scope === "image") {
-          const sibling = c.blocks.find(b => b.id === target && b.block_type === "image");
-          placement = sibling ? readImagePlacement(sibling.editor_notes) : null;
-          if (!placement) throw new Error("Posizione immagine non valida.");
-          beforeImageId = target;
-        } else {
-          if (!["group", "chapter"].includes(scope) || !["before", "after"].includes(edge)) throw new Error("Posizione immagine non valida.");
-          placement = { scope: scope as ImagePlacement["scope"], subsection_id: target || null, edge: edge as ImagePlacement["edge"] };
-        }
+        const direction = field(form, "direction");
+        if (direction !== "up" && direction !== "down" && direction !== "first" && direction !== "last") throw new Error("Spostamento non valido.");
+        const plan = planEditorialImageMove(c.section, c.blocks, original!, direction);
+        if (!plan) return {};
+        placement = plan.placement;
+        imagePlan = plan;
       }
       const image = original ?? { id: imageId, book_id: c.bookId, section_id: c.sectionId, block_type: "image", title: null, body: null,
         asset_id: null, sort_order: c.blocks.length + 1, editor_notes: null, created_at: "", updated_at: "", print_visibility: "print", layout_preset: "default",
         created_by_user_id: null, created_by_email: null, updated_by_user_id: null, updated_by_email: null } as KdpSectionBlock;
-      if (["add_image", "move_image", "delete_image"].includes(operation)) imagePlan = planEditorialImagePlacement(c.section, c.blocks, image, operation === "delete_image" ? null : placement, beforeImageId);
-      else imagePlan = { order: c.blocks.map(b => b.id), groups: Object.fromEntries([readEditorialSectionText(c.section, c.blocks).opening, ...readEditorialSectionText(c.section, c.blocks).subsections.map(s => s.text)].filter(g => g.format === "v2").map(g => [g.group.subsection_id ?? "opening", g.group])) };
+      if (operation === "add_image" || operation === "delete_image") imagePlan = planEditorialImagePlacement(c.section, c.blocks, image, operation === "delete_image" ? null : placement);
+      if (!imagePlan) imagePlan = { order: c.blocks.map(b => b.id), groups: Object.fromEntries([readEditorialSectionText(c.section, c.blocks).opening, ...readEditorialSectionText(c.section, c.blocks).subsections.map(s => s.text)].filter(g => g.format === "v2").map(g => [g.group.subsection_id ?? "opening", g.group])) };
     }
     let assetId: string | undefined;
     const recoveryId = field(form, "pending_asset_id");
@@ -283,8 +267,8 @@ async function saveEditorialImage(form: FormData) {
       if (uploaded.error) throw new Error("Caricamento Storage non riuscito.");
     }
     const result = await applyEditorialChange(c.client, { bookId: c.bookId, sectionId: c.sectionId,
-      revision: c.map.revision, order: c.blocks.map(b => b.id), change: legacyChange ?? {
-        operation: imageV2 ? "image_v2" : operation, size, align, block_id: imageId ?? optional(form, "block_id"), subsection_id: optional(form, "subsection_id"), ...(assetId ? { asset_id: assetId } : {}),
+      revision: c.map.revision, order: c.blocks.map(b => b.id), change: {
+        operation: imageV2 ? "image_v2" : legacyDelete ? "delete_text" : operation, size, align, block_id: imageId ?? optional(form, "block_id"), subsection_id: optional(form, "subsection_id"), ...(assetId ? { asset_id: assetId } : {}),
         ...(imageV2 ? { image_operation: operation, placement: placement as unknown as Json, order: imagePlan!.order, groups: imagePlan!.groups as unknown as Json } : {}),
       } });
     if (result.error) throw new Error(result.message!);

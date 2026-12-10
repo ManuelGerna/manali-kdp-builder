@@ -9,10 +9,9 @@ import { readEditorialSectionText, type EditorialTextGroupRead } from "@/lib/kdp
 import { isEditorialTextV2Canary } from "@/lib/kdp/editorial-text-v2-gate";
 import { EditorialTextV2Editor } from "./editorial-text-v2-editor";
 import { EditorialGroupV2View } from "./editorial-text-v2-render";
-import { AddImageV2, EditorialImagesV2, imageDestinations, type ImageDestination } from "./editorial-images-v2";
+import { AddImageV2, EditorialImagesV2 } from "./editorial-images-v2";
 import { chapterImages, readImagePlacement } from "@/lib/kdp/editorial-image-placement";
 const ImageContext = createContext<Record<string, { url?: string; alt?: string }>>({});
-const ImageDestinationContext = createContext<ImageDestination[]>([]);
 
 import { EditorialDisclosure, EditorialRevisionContext, EditorialDraftProvider, EditorialTextV2Context } from "./editorial-disclosure";
 import {
@@ -48,16 +47,15 @@ function GroupEditor({ section, blocks, revision, text, images, destinations, ch
   images: Record<string, { url?: string; alt?: string }>; destinations: { id: string; title: string }[]; children: ReactNode;
 }) {
   const localV2 = useContext(EditorialTextV2Context);
-  const imageTargets = useContext(ImageDestinationContext);
   if (localV2 || (text.format === "v2" && isEditorialTextV2Canary(section.book_id, section.id, text.group.subsection_id))) {
-    return <EditorialTextV2Editor bookId={section.book_id} sectionId={section.id} revision={revision} group={text.group} images={images} imageDestinations={imageTargets}>
+    return <EditorialTextV2Editor bookId={section.book_id} sectionId={section.id} revision={revision} group={text.group} images={images}>
       <AddImageV2 bookId={section.book_id} sectionId={section.id} subsectionId={text.group.subsection_id ?? undefined} />
     </EditorialTextV2Editor>;
   }
   if (text.format === "v2") return <EditorialGroupV2View group={{ ...text.group, nodes: text.group.nodes.filter(node => node.kind === "text" ||
     readImagePlacement(text.group.source.blocks.find(b => b.id === node.id)?.editor_notes ?? null)?.scope !== "chapter") }} images={images} />;
   return <EditorialSubsectionTextEditor bookId={section.book_id} sectionId={section.id} subsectionId={text.group.subsection_id}
-    revision={revision} destinations={destinations} blocks={text.group.subsection_id === null ? openingTextSnapshots(section.id, section.body, blocks) : blocks} images={images}>{children}</EditorialSubsectionTextEditor>;
+    revision={revision} destinations={destinations} markerBody={text.group.source.marker_body?.value} blocks={text.group.subsection_id === null ? openingTextSnapshots(section.id, section.body, blocks) : blocks} images={images}>{children}</EditorialSubsectionTextEditor>;
 }
 
 export function EditorialOpeningTextEditor({ section, blocks, revision, destinations, images, text }: {
@@ -98,7 +96,6 @@ function EditorialSectionNode({ blocks, chapterNumber, index, section, sectionCo
     destinations={destinations} images={images} text={text.opening} />;
 
   return <EditorialRevisionContext.Provider value={map.revision}>
-    <ImageDestinationContext.Provider value={imageDestinations(destinations, section.section_type === "chapter")}>
       <EditorialDisclosure className="editorial-section-node scroll-target" id={`section-${section.id}`} targets={[openingId, ...blocks.map(b => `block-${b.id}`)]}>
         <summary className="editorial-node-summary editorial-section-summary">
           <span className="editorial-node-label">{title === sectionKind ? "" : sectionKind}</span>
@@ -134,7 +131,7 @@ function EditorialSectionNode({ blocks, chapterNumber, index, section, sectionCo
 
           <div className="editorial-subsection-list">
             {v2Mode && section.section_type === "chapter" && <>
-              <EditorialImagesV2 blocks={chapterImages(blocks, null)} images={images} destinations={imageDestinations(destinations, true)} />
+              <EditorialImagesV2 blocks={chapterImages(blocks, null)} images={images} />
               <AddImageV2 bookId={section.book_id} sectionId={section.id} chapter />
             </>}
             {hierarchy.subsections.map((subsection, subsectionIndex) => {
@@ -160,14 +157,13 @@ function EditorialSectionNode({ blocks, chapterNumber, index, section, sectionCo
                         </div>
                       </EditorialMenu>
                     </div>}
-                    {!localV2 && subsectionText.format === "v1" && marker.body && <p className="editorial-prose">{marker.body}</p>}
                     <GroupEditor section={section} revision={map.revision} blocks={subsection.blocks} images={images} text={subsectionText} destinations={destinations}>
                       <AddImage bookId={section.book_id} sectionId={section.id} subsectionId={marker.id} />
                     </GroupEditor>
                   </div>
                 </EditorialDisclosure>
                 {v2Mode && section.section_type === "chapter" && <>
-                  <EditorialImagesV2 blocks={chapterImages(blocks, marker.id)} images={images} destinations={imageDestinations(destinations, true)} />
+                  <EditorialImagesV2 blocks={chapterImages(blocks, marker.id)} images={images} />
                   <AddImageV2 bookId={section.book_id} sectionId={section.id} subsectionId={marker.id} chapter />
                 </>}
               </div>;
@@ -179,7 +175,6 @@ function EditorialSectionNode({ blocks, chapterNumber, index, section, sectionCo
           </EditorialDisclosure>}
         </EditorialSectionGuard>
       </EditorialDisclosure>
-    </ImageDestinationContext.Provider>
   </EditorialRevisionContext.Provider>;
 }
 

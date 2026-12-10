@@ -5,8 +5,8 @@ import { editorialTestRuntime } from '../../../../scripts/editorial-test-runtime
 test('Image moves and deletions return in place, keep the same atomic order checks and revalidate only on success', async () => {
   const calls = [];
   const rows = [
-    { id: 'text', section_id: 'section', block_type: 'text', sort_order: 1, created_at: '' },
-    { id: 'image', section_id: 'section', block_type: 'image', sort_order: 2, created_at: '' },
+    { id: 'text', section_id: 'section', block_type: 'text', sort_order: 1, created_at: '', title: null, body: 'Testo' },
+    { id: 'image', section_id: 'section', block_type: 'image', sort_order: 2, created_at: '', editor_notes: null },
   ];
   const load = editorialTestRuntime({
     'next/cache': { revalidatePath: path => calls.push(path) },
@@ -18,7 +18,7 @@ test('Image moves and deletions return in place, keep the same atomic order chec
     '@/lib/kdp/section-blocks': { listSectionBlocks: async () => ({ data: rows }) },
     '@/lib/kdp/editorial-repository': { applyEditorialChange: async (_client, input) => {
       calls.push(input);
-      return { data: { revision: 1 }, error: null };
+      return { data: { revision: 1, block_id: 'image' }, error: null };
     } },
     '@/lib/kdp/editorial-image-storage': { cleanupEditorialImages: async () => { calls.push('cleanup'); return true; } },
   });
@@ -28,7 +28,9 @@ test('Image moves and deletions return in place, keep the same atomic order chec
     operation: 'move_image', direction: 'up' })) form.set(key, value);
   assert.equal((await updateEditorialImageInPlaceAction(form)).error, undefined);
   assert.deepEqual(calls[0].order, ['text', 'image']);
-  assert.deepEqual(calls[0].change, { operation: 'reorder', order: ['image', 'text'] });
+  assert.equal(calls[0].change.operation, 'image_v2');
+  assert.deepEqual(calls[0].change.order, ['image', 'text']);
+  assert.deepEqual(calls[0].change.placement, { scope: 'group', subsection_id: null, edge: 'before' });
   assert.deepEqual(calls.slice(1), ['/libri/book', '/libri/book/contenuti', '/libri/book/anteprima', 'cleanup']);
   calls.length = 0;
   form.set('operation', 'delete_image');
@@ -37,7 +39,8 @@ test('Image moves and deletions return in place, keep the same atomic order chec
   assert.deepEqual(calls, []);
   form.set('revision', '0');
   assert.equal((await updateEditorialImageInPlaceAction(form)).error, undefined);
-  assert.deepEqual(calls[0].change, { operation: 'delete_text', block_id: 'image' });
+  assert.equal(calls[0].change.operation, 'delete_text');
+  assert.equal(calls[0].change.block_id, 'image');
 });
 
 test('Builder cleanup retains its ledger on Storage failure and retries file before asset deletion', async () => {
