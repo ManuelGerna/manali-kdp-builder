@@ -1,9 +1,18 @@
 "use client";
 
-import { useRef, useState, type MouseEvent, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type MouseEvent, type FormEvent, type ReactNode } from "react";
 import { changedSubsectionTexts, readSubsectionTextDraft } from "@/lib/kdp/editorial-text-editor";
 import { readEditorialTextDraftV2, textDraftV2Dirty } from "@/lib/kdp/editorial-text-v2-draft";
 import { EditorialDisclosure, useEditorialTextDraftCache, useEditorialTextV2DraftCache } from "./editorial-disclosure";
+
+type ImageFeedback = { group: string | null; message: string; state: "pending" | "saved" | "error" };
+const ImageFeedbackContext = createContext<{
+  feedback?: ImageFeedback; setFeedback: (feedback: ImageFeedback) => void;
+} | null>(null);
+
+export function useEditorialImageFeedback() {
+  return useContext(ImageFeedbackContext)?.setFeedback;
+}
 
 export function EditorialMenu({ label, children }: { label: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -36,6 +45,7 @@ export function EditorialSectionGuard({ bookId, sectionId, groups, children }: {
   const v1Cache = useEditorialTextDraftCache();
   const v2Cache = useEditorialTextV2DraftCache();
   const [blocked, setBlocked] = useState<string>();
+  const [feedback, setFeedback] = useState<ImageFeedback>();
   const notice = useRef<HTMLParagraphElement>(null);
   function check(event: FormEvent | MouseEvent) {
     if (!(event.target instanceof Element) || !event.target.closest("[data-editorial-operation]")) return;
@@ -64,20 +74,23 @@ export function EditorialSectionGuard({ bookId, sectionId, groups, children }: {
     {blocked && <p className="editorial-save-notice" ref={notice} tabIndex={-1} role="status">
       Salva il testo prima di continuare. <a href={`#${blocked}`} onClick={() => setBlocked(undefined)}>Vai alle modifiche</a>
     </p>}
-    {children}
+    <ImageFeedbackContext.Provider value={{ feedback, setFeedback }}>{children}</ImageFeedbackContext.Provider>
   </div>;
 }
 
-export function EditorialSaveBar({ dirty, stale, pending, restored, error, storageFailed, draft, onRefresh, onDiscard }: {
+export function EditorialSaveBar({ dirty, stale, pending, restored, error, storageFailed, draft, onRefresh, onDiscard, subsectionId }: {
   dirty: boolean; stale: boolean; pending: boolean; restored: boolean; error?: string | null; storageFailed: boolean;
-  draft: unknown; onRefresh: () => void; onDiscard: () => void;
+  draft: unknown; onRefresh: () => void; onDiscard: () => void; subsectionId: string | null;
 }) {
+  const image = useContext(ImageFeedbackContext)?.feedback;
+  const imageStatus = !dirty && !stale && !pending && !error && image?.group === subsectionId ? image : undefined;
   const message = pending || !restored ? (pending ? "Salvataggio in corso" : "") : stale
     ? "Il testo salvato è cambiato. La tua bozza è al sicuro."
     : error ? "Errore di salvataggio" : dirty ? "Modifiche da salvare" : "Tutte le modifiche salvate";
   return <div className="editorial-save-bar">
     <button className="button" disabled={!dirty || stale || pending || !restored}>Salva modifiche</button>
-    <span className={!dirty && !stale && !pending && !error ? "editorial-save-ok" : undefined} role={stale || error ? "alert" : "status"}>{message}</span>
+    <span className={!dirty && !stale && !pending && !error && (!imageStatus || imageStatus.state === "saved") ? "editorial-save-ok" : undefined}
+      role={stale || error || imageStatus?.state === "error" ? "alert" : "status"}>{imageStatus?.message ?? message}</span>
     {dirty && (stale || error || storageFailed) && <details className="editorial-draft-recovery" open={stale || storageFailed || undefined}>
       <summary>Recupera la bozza</summary>
       {error && <p>{error}</p>}

@@ -2,6 +2,44 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { editorialTestRuntime } from '../../../../scripts/editorial-test-runtime.mjs';
 
+test('Image moves and deletions return in place, keep the same atomic order checks and revalidate only on success', async () => {
+  const calls = [];
+  const rows = [
+    { id: 'text', section_id: 'section', block_type: 'text', sort_order: 1, created_at: '' },
+    { id: 'image', section_id: 'section', block_type: 'image', sort_order: 2, created_at: '' },
+  ];
+  const load = editorialTestRuntime({
+    'next/cache': { revalidatePath: path => calls.push(path) },
+    'next/navigation': { redirect: () => { throw new Error('Image mutation redirected'); } },
+    '@/lib/supabase/server': { createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: 'owner' } } }) } }) },
+    '@/lib/kdp/editorial-book-mode': { getBookContentMode: async () => 'editorial' },
+    '@/lib/kdp/sections': { listSections: async () => ({ data: [{ id: 'section',
+      settings: { editorial_builder_v1: { version: 1, revision: 0, subsections: [] } } }] }) },
+    '@/lib/kdp/section-blocks': { listSectionBlocks: async () => ({ data: rows }) },
+    '@/lib/kdp/editorial-repository': { applyEditorialChange: async (_client, input) => {
+      calls.push(input);
+      return { data: { revision: 1 }, error: null };
+    } },
+    '@/lib/kdp/editorial-image-storage': { cleanupEditorialImages: async () => { calls.push('cleanup'); return true; } },
+  });
+  const { updateEditorialImageInPlaceAction } = load('src/app/libri/[id]/contenuti/editorial-actions.ts');
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ book_id: 'book', section_id: 'section', block_id: 'image', revision: '0',
+    operation: 'move_image', direction: 'up' })) form.set(key, value);
+  assert.equal((await updateEditorialImageInPlaceAction(form)).error, undefined);
+  assert.deepEqual(calls[0].order, ['text', 'image']);
+  assert.deepEqual(calls[0].change, { operation: 'reorder', order: ['image', 'text'] });
+  assert.deepEqual(calls.slice(1), ['/libri/book', '/libri/book/contenuti', '/libri/book/anteprima', 'cleanup']);
+  calls.length = 0;
+  form.set('operation', 'delete_image');
+  form.set('revision', '1');
+  assert.match((await updateEditorialImageInPlaceAction(form)).error, /contenuto è cambiato/);
+  assert.deepEqual(calls, []);
+  form.set('revision', '0');
+  assert.equal((await updateEditorialImageInPlaceAction(form)).error, undefined);
+  assert.deepEqual(calls[0].change, { operation: 'delete_text', block_id: 'image' });
+});
+
 test('Builder cleanup retains its ledger on Storage failure and retries file before asset deletion', async () => {
   const calls = []; let fail = true; let ledger = true; let references = 0;
   const client = {

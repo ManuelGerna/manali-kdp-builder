@@ -106,7 +106,7 @@ export function EditorialTextV2Editor({ bookId, sectionId, revision, group, imag
       <input type="hidden" name="book_id" value={bookId} /><input type="hidden" name="section_id" value={sectionId} />
       <input type="hidden" name="subsection_id" value={group.subsection_id ?? ""} /><input type="hidden" name="revision" value={draft.revision} />
       <input type="hidden" name="expected_group" value={JSON.stringify(draft.base)} /><input type="hidden" name="group" value={JSON.stringify(draft.group)} />
-      <EditorialSaveBar dirty={dirty} stale={stale && dirty} pending={pending} restored={restored}
+      <EditorialSaveBar dirty={dirty} stale={stale && dirty} pending={pending} restored={restored} subsectionId={group.subsection_id}
         error={dirty && state.status === "error" ? state.message : null} storageFailed={storageFailed}
         draft={draft} onRefresh={() => router.refresh()} onDiscard={() => {
           if (confirm("Scartare la bozza e usare la versione salvata?")) setDraft(createEditorialTextDraftV2(group, revision));

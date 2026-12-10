@@ -144,7 +144,7 @@ export function EditorialSubsectionTextEditor({ bookId, sectionId, subsectionId,
       <input type="hidden" name="book_id" value={bookId} /><input type="hidden" name="section_id" value={sectionId} />
       <input type="hidden" name="subsection_id" value={subsectionId ?? ""} /><input type="hidden" name="revision" value={draft.revision} />
       <input type="hidden" name="changes" value={JSON.stringify(changes)} />
-      <EditorialSaveBar dirty={dirty} stale={stale && dirty} pending={pending} restored={restored}
+      <EditorialSaveBar dirty={dirty} stale={stale && dirty} pending={pending} restored={restored} subsectionId={subsectionId}
         error={dirty && state.status === "error" ? state.message : null} storageFailed={storageFailed}
         draft={draft} onRefresh={() => router.refresh()} onDiscard={() => {
           if (confirm("Scartare la bozza e usare la versione salvata attualmente visualizzata?")) setDraft(createSubsectionTextDraft(blocks, revision));

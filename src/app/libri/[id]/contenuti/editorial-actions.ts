@@ -207,10 +207,20 @@ async function saveEditorialImage(form: FormData) {
     const c = await context(form);
     const operation = field(form, "operation");
     const imageV2 = field(form, "image_v2") === "true";
-    if (!["add_image", "replace_image", "style_image", "discard_image_upload", ...(imageV2 ? ["move_image", "delete_image"] : [])].includes(operation)) throw new Error("Operazione non valida.");
+    if (!["add_image", "replace_image", "style_image", "discard_image_upload", "move_image", "delete_image"].includes(operation)) throw new Error("Operazione non valida.");
     const original = c.blocks.find(b => b.id === field(form, "block_id"));
     if (imageV2 && operation !== "add_image" && original?.block_type !== "image") throw new Error("Immagine non disponibile.");
-    const size = field(form, "size") || (imageV2 ? "text" : ""); const align = field(form, "align") || (imageV2 ? "center" : "");
+    const legacyControls = !imageV2 && (operation === "move_image" || operation === "delete_image");
+    let legacyChange: Json | undefined;
+    if (legacyControls) {
+      if (original?.block_type !== "image") throw new Error("Immagine non disponibile.");
+      const direction = field(form, "direction");
+      if (operation === "move_image" && direction !== "up" && direction !== "down") throw new Error("Spostamento non valido.");
+      legacyChange = operation === "move_image" && (direction === "up" || direction === "down")
+        ? { operation: "reorder", order: planEditorialTextMove(c.blocks, original.id, direction, c.map) }
+        : { operation: "delete_text", block_id: original.id };
+    }
+    const size = field(form, "size") || (imageV2 || legacyControls ? "text" : ""); const align = field(form, "align") || (imageV2 || legacyControls ? "center" : "");
     if (!["small", "medium", "text"].includes(size) || !["left", "center", "right"].includes(align)) throw new Error("Dimensione o allineamento non valido.");
     let imagePlan: ReturnType<typeof planEditorialImagePlacement> | undefined;
     let placement: ImagePlacement | null = null;
@@ -273,7 +283,7 @@ async function saveEditorialImage(form: FormData) {
       if (uploaded.error) throw new Error("Caricamento Storage non riuscito.");
     }
     const result = await applyEditorialChange(c.client, { bookId: c.bookId, sectionId: c.sectionId,
-      revision: c.map.revision, order: c.blocks.map(b => b.id), change: {
+      revision: c.map.revision, order: c.blocks.map(b => b.id), change: legacyChange ?? {
         operation: imageV2 ? "image_v2" : operation, size, align, block_id: imageId ?? optional(form, "block_id"), subsection_id: optional(form, "subsection_id"), ...(assetId ? { asset_id: assetId } : {}),
         ...(imageV2 ? { image_operation: operation, placement: placement as unknown as Json, order: imagePlan!.order, groups: imagePlan!.groups as unknown as Json } : {}),
       } });
@@ -313,4 +323,11 @@ export async function uploadEditorialImageAction(form: FormData) {
 export async function saveEditorialImageAction(form: FormData) {
   const { error, warning } = await saveEditorialImage(form);
   redirect(path(form, error ?? warning, "image_saved"));
+}
+
+export async function updateEditorialImageInPlaceAction(form: FormData) {
+  if (!["move_image", "delete_image", "style_image"].includes(field(form, "operation"))) {
+    return { error: "Operazione immagine non valida." };
+  }
+  return saveEditorialImage(form);
 }
