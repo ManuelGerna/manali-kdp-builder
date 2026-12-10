@@ -5,6 +5,18 @@ export const titleElements = [
   ["author","Autore"], ["brand","Marchio editoriale"], ["symbol","Simbolo o illustrazione"], ["logo","Logo della collana"], ["year","Anno"],
 ] as const;
 export type TitleElement = typeof titleElements[number][0];
+export type SectionPageStart = "current" | "new" | "recto";
+export type SectionPrint = { pageStart?: SectionPageStart; illustratedOpening?: boolean };
+
+export function sectionPrintSettings(value: Json | null | undefined): SectionPrint {
+  const settings = value && typeof value === "object" && !Array.isArray(value) ? value.print_layout : null;
+  const layout = settings && typeof settings === "object" && !Array.isArray(settings) ? settings : {};
+  const start = layout.pageStart;
+  return {
+    pageStart: start === "current" || start === "new" || start === "recto" ? start : undefined,
+    illustratedOpening: typeof layout.illustratedOpening === "boolean" ? layout.illustratedOpening : undefined,
+  };
+}
 export type EditorialPrint = {
   hidden: TitleElement[];
   copyright: string;

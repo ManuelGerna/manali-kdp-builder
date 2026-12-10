@@ -87,6 +87,7 @@ export async function PrintWorkspace({ id, cover = false, history }: { id: strin
                 <label><input name="header" defaultChecked={config.header_enabled} type="checkbox" /> Intestazione con il titolo</label>
                 <label><input name="footer" defaultChecked={config.footer_enabled} type="checkbox" /> Numero a piè di pagina sul margine esterno</label>
                 <label><input name="ornaments" defaultChecked={options.ornaments} type="checkbox" /> Separatori ornamentali</label>
+                <label><input name="illustratedOpening" defaultChecked={options.illustratedOpening} type="checkbox" /> Inizia il testo dalla pagina successiva all’immagine di apertura</label>
               </EditionForm>
             </Card>
             <Card title="Generazione PDF interno">

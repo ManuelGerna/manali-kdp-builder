@@ -69,13 +69,19 @@ export function isEditorialTextContent(block: EditorialBlockLike) {
     Boolean(block.title?.trim() || block.body?.trim());
 }
 
+export function normalizeEditorialHeading(title: string | null | undefined) {
+  return title?.replace(/\s+/gu, " ").trim() ?? "";
+}
+
 export function getEditorialSectionTitle(section: { title: string | null; section_type?: string }, chapterNumber: number | null) {
-  const title = section.title?.trim() || (section.section_type === "introduction" ? "Introduzione" : "Senza titolo");
-  return chapterNumber && !/^\d+(?:[.)]|\s)/.test(title) ? `${chapterNumber}. ${title}` : title;
+  const title = normalizeEditorialHeading(section.title) || (section.section_type === "introduction" ? "Introduzione" : "Senza titolo");
+  if (!chapterNumber) return title;
+  const numberedTitle = title.replace(/^(\d+)[.)]\s*(?=\p{L})/u, "$1. ");
+  return /^\d+(?:[.)]|\s)/.test(numberedTitle) ? numberedTitle : `${chapterNumber}. ${numberedTitle}`;
 }
 
 export function getEditorialSubsectionTitle(title: string | null | undefined) {
-  return title?.trim() || "Sottosezione senza titolo";
+  return normalizeEditorialHeading(title) || "Sottosezione senza titolo";
 }
 
 export function planEditorialSubsectionMove<T extends EditorialBlockLike>(blocks: T[], id: string, direction: "up" | "down", map: EditorialMap): string[] {

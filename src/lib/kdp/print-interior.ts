@@ -73,6 +73,8 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
   const checks: PrintCheck[] = [];
   const imageHashes: Record<string, string> = {};
   const pictures = new Map<string, Picture>();
+  const imageTitles = new Map<string, string>();
+  const drawnOpenings = new Map<string, number>();
   const assetById = new Map(snapshot.assets.map(asset => [asset.id, asset]));
   const loadedImages = new Map<string, Image>();
   let color = false;
@@ -94,8 +96,7 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
       const scale = Math.min(usableWidth * item.fraction / image.pdf.width, maxHeight / image.pdf.height, 1);
       const picture = { image, width: image.pdf.width * scale, height: image.pdf.height * scale };
       pictures.set(item.id, picture);
-      const dpi = Math.floor(72 / scale);
-      checks.push({ name: "Risoluzione immagine", state: dpi < 300 ? "warning" : "passed", detail: `${asset.title || item.id}: ${dpi} DPI effettivi` });
+      imageTitles.set(item.id, asset.title || item.id);
       color ||= image.color;
     } catch {
       throw new Error(`Immagine stampabile illeggibile o non accessibile (${item.id}).`);
@@ -133,6 +134,9 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
       const size = style[item.level - 1];
       prepared.set(item, makeText(printText(item.text), size, heading, heading, size * 1.22, style[2]));
     }
+    if (item.kind === "label") {
+      prepared.set(item, makeText(item.content, bodySize, bold, bold, bodyStep, bodyStep * .42));
+    }
   }
   const toc = items.filter((item): item is Extract<PrintItem, { kind: "heading" }> =>
     item.kind === "heading" && item.toc && item.level <= options.tocLevel);
@@ -164,6 +168,13 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
     }
     cursor = Math.max(bottom, cursor - text.gap);
   }
+  function hasOrnament(sequence: PrintItem[], index: number) {
+    const item = sequence[index];
+    const next = sequence[index + 1];
+    const previous = sequence[index - 1];
+    return ornament && ((item.kind === "heading" && item.level === 1 && !(next?.kind === "label" && next.subtitle)) ||
+      (item.kind === "label" && item.subtitle && previous?.kind === "heading" && previous.level === 1));
+  }
   function keepSpace(sequence: PrintItem[], start: number): number {
     let total = 0;
     for (let index = start; index < sequence.length; index++) {
@@ -174,16 +185,17 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
         continue;
       }
       if (next.kind === "image") {
-        total += pictures.get(next.id)!.height;
+        total += next.illustratedOpening ? bodyStep : pictures.get(next.id)!.height;
         break;
       }
       const content = prepared.get(next)!;
       if (next.kind === "text") {
-        total += Math.min(2, content.lines.length) * content.step;
+        const lines = content.lines.length;
+        total += (lines === 3 ? 3 : Math.min(2, lines)) * content.step;
         break;
       }
       total += content.lines.length * content.step + content.gap +
-        (ornament && next.level === 1 ? 8 : 0);
+        (hasOrnament(sequence, index) ? 8 : 0);
     }
     return total;
   }
@@ -197,7 +209,19 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
           if (item.blank) { page().blank = true; addPage(); }
           break;
         case "image": {
-          const picture = pictures.get(item.id)!;
+          let picture = pictures.get(item.id)!;
+          if (item.illustratedOpening) {
+            const available = cursor - bottom;
+            if (available < 1) throw new Error("Titolo e immagine di apertura superano la gabbia.");
+            const scale = Math.min(1, available / picture.height);
+            picture = { ...picture, width: picture.width * scale, height: picture.height * scale };
+            drawnOpenings.set(item.id, picture.width);
+            const space = usableWidth - picture.width;
+            const offset = item.align === "left" ? 0 : item.align === "right" ? space : space / 2;
+            page().commands.push({ kind: "image", picture, x: left() + offset, y: bottom + (available - picture.height) / 2 });
+            cursor = bottom;
+            break;
+          }
           if (item.fullPage && page().commands.length || cursor - picture.height < bottom) addPage();
           const free = usableWidth - picture.width;
           const offset = item.align === "left" ? 0 : item.align === "right" ? free : free / 2;
@@ -211,15 +235,17 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
           page().commands.push({ kind: "rule", x: left(), y: cursor - bodyStep / 2, width: bodySize * 3 });
           cursor -= bodyStep;
           break;
-        case "heading": {
+        case "heading":
+        case "label": {
           const text = prepared.get(item)!;
-          const heightNeeded = text.lines.length * text.step + text.gap + (ornament && item.level === 1 ? 8 : 0);
+          const rule = hasOrnament(sequence, index);
+          const heightNeeded = text.lines.length * text.step + text.gap + (rule ? 8 : 0);
           if (heightNeeded > usableHeight) throw new Error("Un titolo supera l’altezza della gabbia.");
           const space = Math.min(usableHeight, heightNeeded + keepSpace(sequence, index + 1));
-          if (cursor - bottom < space) addPage();
-          destinations.set(item.id, pages.length);
+          if (page().commands.length && cursor - bottom + 0.001 < space) addPage();
+          if (item.kind === "heading") destinations.set(item.id, pages.length);
           paragraph(text);
-          if (ornament && item.level === 1) {
+          if (rule) {
             page().commands.push({ kind: "rule", x: left(), y: cursor - 2, width: options.preset === "ornamental" ? 66 : 28 });
             cursor -= 8;
           }
@@ -235,7 +261,7 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
     const titleSize = { classic: 39, ornamental: 45, essential: 35 }[options.preset];
     const group: ({text:Text} | {picture:Picture} | {rule:number})[] = [];
     function addText(key:TitleElement, value: string | null | undefined, size: number, family: FontFamily) {
-      if (shows(key) && value) group.push({ text:makeText(printText(value),size,family,family,size*1.22,0,measure) });
+      if (shows(key) && value?.trim()) group.push({ text:makeText(printText(value.trim()),size,family,family,size*1.22,0,measure) });
     }
     function addPicture(key:string) {
       const picture = pictures.get(key);
@@ -341,6 +367,11 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
     labels = actual;
   }
   if (!converged) throw new Error("L’indice non ha raggiunto un layout stabile.");
+  for (const [id, title] of imageTitles) {
+    const picture = pictures.get(id)!;
+    const dpi = Math.floor(72 * picture.image.pdf.width / (drawnOpenings.get(id) ?? picture.width));
+    checks.push({ name: "Risoluzione immagine", state: dpi < 300 ? "warning" : "passed", detail: `${title}: ${dpi} DPI effettivi` });
+  }
 
   const blankPages = physicalPageCount(pages.length) - pages.length;
   if (blankPages) pages.push({ commands: [], blank: true });

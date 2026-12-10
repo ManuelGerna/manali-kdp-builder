@@ -16,6 +16,7 @@ import { updateSectionAction, type SectionFormState } from "./actions";
 import { EditorialRevisionInput, EditorialDisclosure, useEditorialDraftForm } from "./editorial-disclosure";
 import type { KdpSectionBlock } from "@/lib/kdp/section-blocks";
 import type { KdpSection } from "@/lib/kdp/sections";
+import { sectionPrintSettings } from "@/lib/kdp/editorial-details";
 
 const EMPTY_SECTION_STATE: SectionFormState = { message: null };
 
@@ -90,6 +91,7 @@ export function CreateEditorialSectionForm({ bookId }: { bookId: string }) {
 }
 
 export function EditEditorialSectionForm({ section, mode }: { section: KdpSection; mode: "title" | "settings" }) {
+  const print = sectionPrintSettings(section.settings);
   const draft = useEditorialDraftForm(`section:${section.id}:${section.updated_at}:${mode}`);
   const initialState: SectionFormState = {
     message: null,
@@ -150,9 +152,20 @@ export function EditEditorialSectionForm({ section, mode }: { section: KdpSectio
         <input name="include_in_toc" type="checkbox" defaultChecked={state.fields?.include_in_toc === "true"} />
         Includi nell’indice
       </label>
-      <label className="checkbox-field">
-        <input name="page_break_before" type="checkbox" defaultChecked={state.fields?.page_break_before === "true"} />
-        Inizia su una nuova pagina
+      <label className="field">Inizio sezione
+        <select name="print_page_start" defaultValue={print.pageStart ?? "default"}>
+          <option value="default">Impostazione predefinita</option>
+          <option value="current">Pagina corrente</option>
+          <option value="new">Nuova pagina</option>
+          <option value="recto">Pagina dispari</option>
+        </select>
+      </label>
+      <label className="field">Testo dopo l’immagine di apertura
+        <select name="print_illustrated_opening" defaultValue={print.illustratedOpening === undefined ? "default" : print.illustratedOpening ? "next" : "same"}>
+          <option value="default">Usa l’impostazione del libro</option>
+          <option value="same">Nella stessa pagina</option>
+          <option value="next">Dalla pagina successiva</option>
+        </select>
       </label>
 
       </>}

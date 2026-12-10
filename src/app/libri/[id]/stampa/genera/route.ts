@@ -60,7 +60,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       if (snapshot.book.archived_at || snapshot.book.status === "archived") return fail("Ripristina il libro prima di modificare le impostazioni.", 409);
       if (field("settingsRevision") !== snapshot.settings.updated_at) return fail("Le impostazioni sono cambiate. Ricarica la pagina e riprova.", 409);
       const { error, data: updated } = await client.from("kdp_book_settings").update({
-        print_options: { preset, tocLevel, ornaments: field("ornaments") === "on" },
+        print_options: { preset, tocLevel, ornaments: field("ornaments") === "on",
+          ...(field("illustratedOpening") === "on" ? { illustratedOpening: true } : {}) },
         page_numbering: field("pageNumbering") === "on",
         header_enabled: field("header") === "on",
         footer_enabled: field("footer") === "on",

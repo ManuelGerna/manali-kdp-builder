@@ -41,6 +41,7 @@ const STATUS_MESSAGES: Record<string, string> = {
   subsection_reordered: "Sottosezioni riordinate.",
   text_block_created: "Testo aggiunto.",
   updated: "Titolo e testo aggiornati.",
+  editorial_settings_saved: "Impostazioni editoriali salvate.",
 };
 
 async function getBookForContents(

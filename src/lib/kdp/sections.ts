@@ -12,6 +12,7 @@ import {
   type OwnershipActor,
 } from "@/lib/kdp/ownership";
 import type { Tables } from "@/types/database";
+import type { SectionPrint } from "./editorial-details";
 
 type KdpSupabaseClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -36,6 +37,7 @@ export type UpdateSectionInput = Omit<SectionInput, "body"> & {
   sectionId: string;
   editorialMode?: "title" | "settings";
   expectedUpdatedAt?: string;
+  printLayout?: SectionPrint;
 };
 
 export type MoveSectionDirection = "up" | "down";
@@ -200,6 +202,22 @@ export async function updateSection(
   supabase: KdpSupabaseClient,
   input: UpdateSectionInput,
 ): Promise<RepositoryResult<{ sectionId: string }>> {
+  let settings: KdpSection["settings"] | undefined;
+  if (input.printLayout) {
+    if (!input.expectedUpdatedAt) return { data: null, error: "Riapri la sezione prima di salvare." };
+    const current = await supabase.from("kdp_sections").select("settings")
+      .eq("book_id", input.bookId).eq("id", input.sectionId).eq("updated_at", input.expectedUpdatedAt).maybeSingle();
+    if (current.error || !current.data) return { data: null, error: "La sezione è cambiata. Riaprila prima di riprovare." };
+    const previous = current.data.settings;
+    const layout = input.printLayout;
+    const printLayout = {
+      ...(layout.pageStart ? { pageStart: layout.pageStart } : {}),
+      ...(layout.illustratedOpening !== undefined ? { illustratedOpening: layout.illustratedOpening } : {}),
+    };
+    settings = { ...(previous && typeof previous === "object" && !Array.isArray(previous) ? previous : {}) };
+    if (Object.keys(printLayout).length) settings.print_layout = printLayout;
+    else delete settings.print_layout;
+  }
   const query = supabase
     .from("kdp_sections")
     .update({
@@ -211,7 +229,9 @@ export async function updateSection(
         editor_notes: input.editorNotes,
       } : {}),
       ...(input.editorialMode !== "settings" ? { title: input.title, subtitle: input.subtitle } : {}),
-      ...(input.editorialMode !== "title" ? { include_in_toc: input.includeInToc, page_break_before: input.pageBreakBefore } : {}),
+      ...(input.editorialMode !== "title" ? { include_in_toc: input.includeInToc } : {}),
+      ...(!input.editorialMode || (input.editorialMode === "settings" && !input.printLayout) ? { page_break_before: input.pageBreakBefore } : {}),
+      ...(settings !== undefined ? { settings } : {}),
       ...getUpdateOwnershipFields(input.actor),
     })
     .eq("book_id", input.bookId)

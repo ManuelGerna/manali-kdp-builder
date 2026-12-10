@@ -30,12 +30,12 @@ export function useEditorialDraftForm(id: string) {
       for (const [name, value] of Object.entries(drafts?.get(key) ?? {})) {
         const field = form.elements.namedItem(name);
         if (field instanceof HTMLInputElement && field.type === "checkbox") field.checked = value === "true";
-        else if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.value = value;
+        else if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement || field instanceof HTMLSelectElement) field.value = value;
       }
     },
     onChange: (event: ChangeEvent<HTMLFormElement>) => {
       const field = event.target;
-      if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.type !== "hidden" && field.name) {
+      if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement || field instanceof HTMLSelectElement) && field.type !== "hidden" && field.name) {
         const value = field instanceof HTMLInputElement && field.type === "checkbox" ? String(field.checked) : field.value;
         drafts?.set(key, { ...drafts.get(key), [field.name]: value });
       }

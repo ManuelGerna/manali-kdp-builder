@@ -65,7 +65,7 @@ const loadImage = async () => ({ bytes: raster, hash: hashFile(raster) });
 test("canonical mixed V1/V2 source preserves breaks and bold, hides prompts and keeps editorial image order", () => {
   const original = snapshotVersion(snapshot);
   const source = buildPrintSource(snapshot);
-  const text = source.items.filter(item => item.kind === "text");
+  const text = source.items.filter(item => item.kind === "text" || item.kind === "label");
   assert.equal(text.filter(item => paragraphLiteralText({ content: item.content }).includes(openingLine)).length, 1);
   const edited = text.find(item => item.content[0]?.text === openingLine);
   assert.equal(edited.content[1].attrs.ending, "\r\n");
@@ -213,6 +213,64 @@ test("presets reflow actual content, newer snapshot invalidates edition, unsuppo
   await assert.rejects(generatePrintInterior({ ...snapshot, assets: [] }, loadImage), /Immagine stampabile mancante/);
   changed.sections[0].body = "Carattere di prova 🐑";
   await assert.rejects(generatePrintInterior(changed, loadImage), /U\+1F411/);
+});
+
+test("illustrated openings, title whitespace and section starts are reflected in the actual PDF and index", async () => {
+  const sample = structuredClone(snapshot);
+  const intro = sample.sections[0];
+  const nextChapter = sample.sections.filter(section => section.section_type === "chapter")[1];
+  const special = sample.sections.find(section => section.section_type === "chapter_text");
+  const keepId = fixtureId(88023);
+  intro.include_in_toc = true;
+  intro.title = "Introduzione di prova";
+  intro.subtitle = " \t ";
+  intro.body = "Il testo comincia qui.";
+  intro.settings.print_layout = { pageStart: "recto" };
+  nextChapter.title = " \t2.\t   Un capitolo dal titolo abbastanza lungo da essere composto su più righe nel PDF ";
+  nextChapter.subtitle = "Un sottotitolo effettivo";
+  special.settings.print_layout = { pageStart: "recto", illustratedOpening: true };
+  sample.blocks.push({ ...imageBlock, id: fixtureId(88022), section_id: intro.id,
+    editor_notes: JSON.stringify({ size:"medium",align:"center",placement:{scope:"group",subsection_id:null,edge:"before"} }) });
+  sample.sections.push({ ...special, id: keepId, sort_order: 999, title: null, subtitle: null, include_in_toc: false,
+    settings: { print_layout: { pageStart: "new" } }, body: Array.from({ length: 34 }, (_, index) => `Riga di prova ${index + 1}`).join("\n") });
+  sample.blocks.push({ ...baseBlock, id: fixtureId(88024), section_id: keepId, sort_order: 0,
+    block_type: "text", title: "Piccolo rito di prova", body: "Sequenza associata.\nSeconda riga del rito.\nTerza riga del rito." });
+  const { getDocument, OPS } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  for (const separated of [false, true]) {
+    sample.settings.print_options = { preset: "classic", ornaments: separated, tocLevel: 1, illustratedOpening: separated };
+    // Override the book default for the later chapter, which also has an image.
+    sample.sections.find(section => section.id === chapter.id).settings.print_layout = { illustratedOpening: false, pageStart: "new" };
+    const source = buildPrintSource(sample).items;
+    assert.equal(source.find(item => item.id === nextChapter.id).text,
+      "2. Un capitolo dal titolo abbastanza lungo da essere composto su più righe nel PDF");
+    const edition = await generatePrintInterior(sample, loadImage);
+    const task = getDocument({ data: Uint8Array.from(edition.bytes), isEvalSupported: false });
+    try {
+      const pdf = await task.promise;
+      const physical = id => edition.toc.find(entry => entry.id === id).physical;
+      const text = async n => (await (await pdf.getPage(n)).getTextContent()).items.map(item => item.str ?? "").join(" ").replace(/\s+/gu, " ");
+      assert.equal(physical(intro.id) % 2, 1);
+      assert.equal(physical(special.id) % 2, 1);
+      assert.equal((await text(physical(intro.id))).includes(intro.body), !separated);
+      if (separated) assert((await text(physical(intro.id) + 1)).includes(intro.body));
+      const operations = (await (await pdf.getPage(physical(intro.id))).getOperatorList()).fnArray;
+      assert(operations.includes(OPS.paintImageXObject));
+      assert.equal(operations.includes(OPS.stroke) || operations.includes(OPS.constructPath), separated);
+      assert((await text(physical(nextChapter.id))).includes(nextChapter.subtitle));
+      assert(edition.toc.every(entry => Number(entry.label) === entry.physical - edition.manuscriptStart + 1));
+      const finalPages = await Promise.all([edition.count - 2, edition.count - 1, edition.count].map(text));
+      const kept = finalPages.findIndex(page => page.includes("Piccolo rito di prova"));
+      assert(kept > 0 && finalPages[kept].includes("Sequenza associata.") && finalPages[kept].includes("Terza riga del rito."));
+      assert(finalPages[kept - 1].includes("Riga di prova 34"));
+      if (process.env.KDP_OPENING_PDF === "1") {
+        const out = join(process.cwd(), "output", "ariete-candidato", "impaginazione");
+        await mkdir(out, { recursive: true });
+        await writeFile(join(out, separated ? "apertura-separata.pdf" : "apertura-con-testo.pdf"), edition.bytes);
+        await writeFile(join(out, separated ? "indice-separata.json" : "indice-con-testo.json"),
+          JSON.stringify({ pages: edition.count, introduction: physical(intro.id), manuscriptStart: edition.manuscriptStart, toc: edition.toc }, null, 2));
+      }
+    } finally { await task.destroy(); }
+  }
 });
 
 test("print ranges, spine coefficients, external PDF validation and printable cover geometry", async () => {

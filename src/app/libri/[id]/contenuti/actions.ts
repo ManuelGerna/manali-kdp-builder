@@ -622,12 +622,22 @@ export async function updateSectionAction(
   }
 
   const editorialMode = formData.get("editorial_mode");
+  const pageStart = formData.get("print_page_start");
+  const illustratedOpening = formData.get("print_illustrated_opening");
+  if (editorialMode === "settings" && (
+    (pageStart !== "default" && pageStart !== "current" && pageStart !== "new" && pageStart !== "recto") ||
+    (illustratedOpening !== "default" && illustratedOpening !== "same" && illustratedOpening !== "next")
+  )) return { message: "Controlla le opzioni di impaginazione.", fields };
   const result = await updateSection(supabase, {
     actor,
     bookId,
     sectionId,
     ...(editorialMode === "title" || editorialMode === "settings"
       ? { editorialMode, expectedUpdatedAt: getString(formData, "expected_updated_at") } : {}),
+    ...(editorialMode === "settings" ? { printLayout: {
+      pageStart: pageStart === "current" || pageStart === "new" || pageStart === "recto" ? pageStart : undefined,
+      illustratedOpening: illustratedOpening === "next" ? true : illustratedOpening === "same" ? false : undefined,
+    } } : {}),
     sectionType,
     title: getOptionalText(formData, "title"),
     subtitle: getOptionalText(formData, "subtitle"),
@@ -660,10 +670,13 @@ export async function updateSectionAction(
   }
 
   revalidateBookContent(bookId);
+  if (editorialMode === "settings") {
+    for (const route of ["stampa", "copertina", "pubblicazione"]) revalidatePath(`/libri/${bookId}/${route}`);
+  }
   redirect(
     getContentPath(bookId, {
       anchor: getSectionAnchor(sectionId),
-      status: "updated",
+      status: editorialMode === "settings" ? "editorial_settings_saved" : "updated",
     }),
   );
 }

@@ -8,7 +8,7 @@ export function manuscriptForAnalysis(snapshot: PrintSnapshot) {
   const source = buildPrintSource(snapshot);
   const segments = [...source.front, ...source.items].flatMap(item => {
     if (item.kind === "heading") return [item.text];
-    if (item.kind !== "text") return [];
+    if (item.kind !== "text" && item.kind !== "label") return [];
     return [item.content.map(node => node.type === "text" ? node.text : node.attrs.ending).join("")];
   });
   const fullText = segments.join("\n\n");
