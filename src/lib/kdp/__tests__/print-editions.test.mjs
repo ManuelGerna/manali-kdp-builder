@@ -273,6 +273,78 @@ test("illustrated openings, title whitespace and section starts are reflected in
   }
 });
 
+test("per-image overrides paginate real PDF images, subsection text and the index", async () => {
+  const sample = structuredClone(snapshot);
+  const intro = { ...sample.sections[0], title: "Capitolo illustrato", section_type: "chapter", include_in_toc: true,
+    body: "Testo dopo l’apertura.", settings: { print_layout: { pageStart: "recto" } } };
+  const part = { ...intro, id: fixtureId(88030), title: "Secondo capitolo", sort_order: intro.sort_order + 1,
+    body: null, settings: { print_layout: { pageStart: "new" } } };
+  const preceding = Array.from({ length: 20 }, (_, i) => ({
+    ...part, id: fixtureId(88100 + i), title: `Pagina di preparazione ${i + 1}`, section_type: "chapter_text",
+    sort_order: intro.sort_order - 20 + i, include_in_toc: false, body: "Contenuto di prova.",
+  }));
+  sample.sections = [...preceding, intro, part];
+  const picture = (section, id, order, pageBreak, opening = false) => ({ ...imageBlock, id: fixtureId(id), section_id: section.id,
+    sort_order: order, layout_preset: "default", print_visibility: "print", editor_notes: JSON.stringify({
+      size: "small", align: "center", pageBreakAfter: pageBreak,
+      ...(opening ? { placement: { scope: "group", subsection_id: null, edge: "before" } } : {}),
+    }) });
+  const row = (id, order, props) => ({ ...baseBlock, id: fixtureId(id), section_id: part.id, sort_order: order,
+    title: null, body: null, asset_id: null, print_visibility: "print", ...props });
+  const crowded = preceding.at(-1);
+  crowded.include_in_toc = true;
+  crowded.body = Array.from({ length: 31 }, (_, i) => `Riga di verifica ${i + 1}`).join("\n");
+  const marker = row(88032, 0, { block_type: "heading", title: "Ombra di prova", layout_preset: "section_heading" });
+  const mixed = [
+    marker, picture(part, 88033, 1, "same"),
+    row(88034, 2, { block_type: "text", body: "Testo sotto Ombra." }),
+    picture(part, 88035, 3, "next"),
+    row(88036, 4, { block_type: "page_break" }),
+    row(88037, 5, { block_type: "text", body: "Testo dopo la seconda immagine." }),
+    picture(part, 88038, 6, "next"),
+  ];
+  const { getDocument, OPS } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  for (const general of [false, true]) {
+    for (const individual of [undefined, "next", "same"]) {
+      sample.settings.print_options = { preset: "essential", tocLevel: 2, illustratedOpening: general };
+      sample.blocks = [
+        picture(crowded, 88039, 0, "same"),
+        { ...row(88040, 1, { block_type: "text", body: "Testo dopo l’immagine a fondo pagina." }), section_id: crowded.id },
+        picture(intro, 88031, 0, individual, true), ...mixed,
+      ];
+      const edition = await generatePrintInterior(sample, loadImage);
+      const task = getDocument({ data: Uint8Array.from(edition.bytes), isEvalSupported: false });
+      try {
+        const pdf = await task.promise;
+        const physical = id => edition.toc.find(entry => entry.id === id).physical;
+        const page = async n => {
+          const sheet = await pdf.getPage(n);
+          const text = (await sheet.getTextContent()).items.map(item => item.str ?? "").join(" ").replace(/\s+/gu, " ");
+          const images = (await sheet.getOperatorList()).fnArray.filter(op => op === OPS.paintImageXObject).length;
+          return { text, images };
+        };
+        const opening = physical(intro.id);
+        const next = individual === "next" || (!individual && general);
+        const crowdedPage = physical(crowded.id);
+        assert.equal((await page(crowdedPage)).images, 0);
+        assert.equal((await page(crowdedPage + 1)).images, 1);
+        assert.match((await page(crowdedPage + 1)).text, /Testo dopo l’immagine a fondo pagina/);
+        assert.equal(opening % 2, 1);
+        assert.equal((await page(opening)).images, 1);
+        assert.match((await page(opening + Number(next))).text, /Testo dopo l[’']apertura/);
+        assert.equal((await page(opening)).text.includes("Testo dopo"), !next);
+        const subsection = physical(marker.id);
+        assert.match((await page(subsection)).text, /Ombra di prova.*Testo sotto Ombra/);
+        assert.equal((await page(subsection)).images, 2);
+        assert.match((await page(subsection + 1)).text, /Testo dopo la seconda immagine/);
+        assert.equal((await page(subsection + 1)).images, 1);
+        assert.ok(edition.count <= subsection + 2, "only even-page padding can follow the last image");
+        assert(edition.toc.every(entry => Number(entry.label) === entry.physical - edition.manuscriptStart + 1));
+      } finally { await task.destroy(); }
+    }
+  }
+});
+
 test("print ranges, spine coefficients, external PDF validation and printable cover geometry", async () => {
   for (const [interior_type, paper_type, min, max, multiplier] of [
     ["black_and_white", "white", 24, 828, 0.002252], ["black_and_white", "cream", 24, 776, 0.0025],

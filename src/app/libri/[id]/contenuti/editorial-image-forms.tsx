@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { EditorialRevisionInput } from "./editorial-disclosure";
 import { updateEditorialImageInPlaceAction, uploadEditorialImageAction } from "./editorial-actions";
-import { editorialImageStyle } from "@/lib/kdp/editorial-images";
+import { editorialImagePageBreak, editorialImageStyle } from "@/lib/kdp/editorial-images";
 import type { KdpSectionBlock } from "@/lib/kdp/section-blocks";
 import { readImagePlacement } from "@/lib/kdp/editorial-image-placement";
 import { EditorialMenu, useEditorialImageFeedback } from "./editorial-controls";
@@ -85,6 +85,14 @@ export function EditorialImageForm({ bookId, sectionId, subsectionId, block, sty
       <label>Dimensione<select name="size" defaultValue={style.size}><option value="small">Piccola</option><option value="medium">Media</option><option value="text">Larghezza testo</option></select></label>
       <label>Allineamento<select name="align" defaultValue={style.align}><option value="left">Sinistra</option><option value="center">Centro</option><option value="right">Destra</option></select></label>
     </> : <><input type="hidden" name="size" value={style.size} /><input type="hidden" name="align" value={style.align} /></>}
+    {styleOnly && <label>Interruzione di pagina dopo l’immagine
+      <select name="page_break_after" value={editorialImagePageBreak(block?.editor_notes ?? null)}
+        disabled={pending} onChange={event => event.currentTarget.form?.requestSubmit()}>
+        <option value="inherit">Segui impostazione generale</option>
+        <option value="next">Inizia una nuova pagina</option>
+        <option value="same">Continua sulla stessa pagina</option>
+      </select>
+    </label>}
     <Submit primary pending={pending}>{styleOnly ? "Salva formato" : block ? "Sostituisci immagine" : "Carica immagine"}</Submit>
   </form>;
 }

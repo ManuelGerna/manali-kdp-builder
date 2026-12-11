@@ -1,3 +1,17 @@
+export type ImagePageBreak = "inherit" | "next" | "same";
+
+export function editorialImagePageBreak(notes: string | null): ImagePageBreak {
+  try {
+    const value = JSON.parse(notes ?? "{}")?.pageBreakAfter;
+    if (value === "next" || value === "same") return value;
+  } catch { /* Legacy notes may be plain text. */ }
+  return "inherit";
+}
+
+export function imageBreakAfter(choice: ImagePageBreak, defaultBreak: boolean) {
+  return choice === "next" || (choice === "inherit" && defaultBreak);
+}
+
 export function editorialImageStyle(notes: string | null) {
   let value: { size?: string; align?: string } = {};
   try { value = JSON.parse(notes ?? "{}") ?? {}; } catch { /* legacy notes */ }

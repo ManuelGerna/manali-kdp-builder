@@ -199,11 +199,15 @@ test('Images: atomic insertion, replacement, style, cleanup ledger and stale rej
  assert.equal(current.rows[next-1].id,id);
  await assert.rejects(apply({operation:'style_image',block_id:id,size:'small',align:'left'},s),/editorial_conflict/);
  assert.deepEqual(await state(),current);
+ await apply({operation:'style_image',block_id:id,size:'medium',align:'center',page_break_after:'next'});
  const replacement=await pendingImage(800002);
  await apply({operation:'replace_image',block_id:id,asset_id:replacement,size:'small',align:'right'});
  current=await state();assert.equal(current.rows.find(b=>b.id===id).asset_id,replacement);
+ assert.equal(JSON.parse(current.rows.find(b=>b.id===id).editor_notes).pageBreakAfter,'next');
  assert.equal((await db.query('select prompt from public.kdp_assets where id=$1',[asset])).rows[0].prompt,'editorial-image-v1:garbage');
  await apply({operation:'style_image',block_id:id,size:'text',align:'left'});
+ assert.equal(JSON.parse((await state()).rows.find(b=>b.id===id).editor_notes).pageBreakAfter,'next');
+ await apply({operation:'style_image',block_id:id,size:'text',align:'left',page_break_after:'inherit'});
  assert.deepEqual(JSON.parse((await state()).rows.find(b=>b.id===id).editor_notes),{size:'text',align:'left'});
  await apply({operation:'delete_subsection',block_id:s.map.subsections[0].heading_block_id});
  assert.equal((await db.query('select prompt from public.kdp_assets where id=$1',[replacement])).rows[0].prompt,'editorial-image-v1:garbage');

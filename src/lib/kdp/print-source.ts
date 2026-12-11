@@ -1,6 +1,6 @@
 import type { KdpAsset } from "@/lib/kdp/assets";
 import type { KdpBook, KdpBookSettings, KdpSection } from "@/lib/kdp/books";
-import { editorialImageStyle } from "@/lib/kdp/editorial-images";
+import { editorialImagePageBreak, editorialImageStyle, imageBreakAfter, type ImagePageBreak } from "@/lib/kdp/editorial-images";
 import { EDITORIAL_MAP_KEY, bootstrapEditorialMaps, buildEditorialBlockHierarchy, getEditorialSectionTitle, normalizeEditorialHeading, orderEditorialBlocks } from "@/lib/kdp/editorial-hierarchy";
 import { EDITORIAL_TEXT_V2_KEY, literalParagraph, readEditorialSectionText, splitEditorialParagraphs } from "@/lib/kdp/editorial-text-v2";
 import { leadingEditorialImages } from "@/lib/kdp/editorial-image-placement";
@@ -26,7 +26,7 @@ export type PrintItem =
   | { kind: "text"; content: LiteralInline[]; style?: "quote" | "editorial" }
   | { kind: "separator" }
   | { kind: "break"; blank?: boolean; recto?: boolean }
-  | { kind: "image"; id: string; assetId: string | null; fraction: number; align: string; fullPage: boolean; illustratedOpening?: boolean };
+  | { kind: "image"; id: string; assetId: string | null; fraction: number; align: string; fullPage: boolean; pageBreak?: ImagePageBreak; illustratedOpening?: boolean };
 
 export function printOptions(value: unknown): PrintOptions {
   const options = value as Partial<PrintOptions> | null;
@@ -99,11 +99,12 @@ export function buildPrintSource(snapshot: PrintSnapshot) {
       case "page_break": output.push({ kind: "break" }); return;
       case "image": {
         const style = editorialImageStyle(block.editor_notes);
+        const pageBreak = editorialImagePageBreak(block.editor_notes);
         const fraction = block.layout_preset === "crystal_profile" || style.size === "small" ? 0.42 :
           block.layout_preset === "journal" || style.size === "medium" ? 0.7 : 1;
         output.push({
           kind: "image", id: block.id, assetId: block.asset_id, fraction, align: style.align,
-          fullPage: block.layout_preset === "title_page",
+          fullPage: block.layout_preset === "title_page" && pageBreak !== "same", pageBreak,
         });
         return;
       }
@@ -194,7 +195,8 @@ export function buildPrintSource(snapshot: PrintSnapshot) {
       }
     }
     const opening = output[openingIndex];
-    if (!isFront && (layout.illustratedOpening ?? defaultIllustratedOpening) && opening?.kind === "image") {
+    if (!isFront && (layout.illustratedOpening ?? defaultIllustratedOpening) && opening?.kind === "image" &&
+        imageBreakAfter(opening.pageBreak ?? "inherit", true)) {
       opening.illustratedOpening = true;
       output.splice(openingIndex + 1, 0, { kind: "break" });
       if (start === "current") output.splice(sectionStart, 0, { kind: "break" });

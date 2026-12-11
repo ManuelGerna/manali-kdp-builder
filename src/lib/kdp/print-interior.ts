@@ -227,7 +227,7 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
           const offset = item.align === "left" ? 0 : item.align === "right" ? free : free / 2;
           page().commands.push({ kind: "image", picture, x: left() + offset, y: cursor - picture.height });
           cursor = Math.max(bottom, cursor - picture.height - 10);
-          if (item.fullPage) addPage();
+          if (item.fullPage || item.pageBreak === "next") addPage();
           break;
         }
         case "separator":

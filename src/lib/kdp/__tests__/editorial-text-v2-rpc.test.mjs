@@ -199,8 +199,13 @@ test('V2 opening images retain the whole introductory document; reorder, format 
   const placement = { scope: 'group', subsection_id: null, edge: 'before' };
   await imageChange(s, 'add_image', first, placement, asset); s = await state();
   await imageChange(s, 'add_image', second, placement, secondAsset); s = await state();
+  await apply(s, { operation: 'image_v2', image_operation: 'style_image', block_id: first.id,
+    order: s.blocks.map(b => b.id), groups: { opening: group(s, true) }, size: 'text', align: 'center',
+    page_break_after: 'same' });
+  s = await state();
   const plan = planEditorialImagePlacement(s.section, s.blocks, s.blocks.find(b => b.id === first.id), placement, second.id);
   await apply(s, { operation: 'image_v2', image_operation: 'move_image', block_id: first.id, placement, ...plan }); s = await state();
+  assert.equal(JSON.parse(s.blocks.find(b => b.id === first.id).editor_notes).pageBreakAfter, 'same');
   assert.deepEqual(group(s, true).source.blocks.filter(b => b.block_type === 'image').map(b => b.id), [first.id, second.id]);
   const replacement = await pendingImage(900009);
   for (const operation of ['style_image', 'replace_image']) {
@@ -211,6 +216,7 @@ test('V2 opening images retain the whole introductory document; reorder, format 
     assert.deepEqual(group(s, true).nodes.filter(n => n.kind === 'text').flatMap(n => n.doc.content), doc);
     assert.equal(s.section.body, '  Introduzione\r\n\nletterale  ');
     assert.equal(JSON.parse(s.blocks.find(b => b.id === first.id).editor_notes).size, 'small');
+    assert.equal(JSON.parse(s.blocks.find(b => b.id === first.id).editor_notes).pageBreakAfter, 'same');
   }
   assert.equal(s.blocks.find(b => b.id === first.id).asset_id, replacement);
   assert.equal((await db.query('select prompt from public.kdp_assets where id=$1', [asset])).rows[0].prompt, 'editorial-image-v1:garbage');

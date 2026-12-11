@@ -206,6 +206,10 @@ async function saveEditorialImage(form: FormData) {
   try {
     const c = await context(form);
     const operation = field(form, "operation");
+    const pageBreak = optional(form, "page_break_after");
+    if (pageBreak !== null && (operation !== "style_image" || !["inherit", "next", "same"].includes(pageBreak))) {
+      throw new Error("Interruzione di pagina non valida.");
+    }
     const imageV2 = operation === "move_image" || field(form, "image_v2") === "true";
     if (!["add_image", "replace_image", "style_image", "discard_image_upload", "move_image", "delete_image"].includes(operation)) throw new Error("Operazione non valida.");
     const original = c.blocks.find(b => b.id === field(form, "block_id"));
@@ -269,6 +273,7 @@ async function saveEditorialImage(form: FormData) {
     const result = await applyEditorialChange(c.client, { bookId: c.bookId, sectionId: c.sectionId,
       revision: c.map.revision, order: c.blocks.map(b => b.id), change: {
         operation: imageV2 ? "image_v2" : legacyDelete ? "delete_text" : operation, size, align, block_id: imageId ?? optional(form, "block_id"), subsection_id: optional(form, "subsection_id"), ...(assetId ? { asset_id: assetId } : {}),
+        ...(pageBreak ? { page_break_after: pageBreak } : {}),
         ...(imageV2 ? { image_operation: operation, placement: placement as unknown as Json, order: imagePlan!.order, groups: imagePlan!.groups as unknown as Json } : {}),
       } });
     if (result.error) throw new Error(result.message!);
