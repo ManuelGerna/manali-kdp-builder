@@ -17,6 +17,6 @@ export function editorialTextV2LocalEnabled(env: Record<string, string | undefin
   } catch { return false; }
 }
 
-export function editorialRichTextEnabled(env: Record<string, string | undefined> = process.env) {
-  return env.EDITORIAL_CONTINUOUS_FORMATTING !== "0";
+export function editorialRichTextEnabled() {
+  return false;
 }
