@@ -10,7 +10,7 @@ export type PrintCheck = { name: string; state: "passed" | "warning" | "failed" 
 export type LoadedImage = { bytes: Uint8Array; hash: string };
 type Image = { pdf: PDFImage; color: boolean };
 type Picture = { image: Image; width: number; height: number };
-type Text = { lines: PrintLine[]; size: number; step: number; gap: number; indent?: number };
+type Text = { lines: PrintLine[]; size: number; step: number; gap: number; indent?: number; marker?: PrintLine };
 type Page = { commands: Command[]; blank?: boolean };
 type Command =
   | { kind: "line"; line: PrintLine; size: number; x: number; y: number }
@@ -61,6 +61,12 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
     embedPrintFamily(pdf, "cormorant-garamond", 700),
   ]);
   const { front, items } = buildPrintSource(snapshot);
+  const usesItalic = [...front, ...items].some(item => "content" in item &&
+    item.content.some(run => run.type === "text" && run.marks?.some(mark => mark.type === "italic")));
+  const [italic, boldItalic] = usesItalic ? await Promise.all([
+    embedPrintFamily(pdf, "lora", 400, "italic"),
+    embedPrintFamily(pdf, "lora", 700, "italic"),
+  ]) : [];
   const editorial = readEditorialPrint(book.editorial_print);
   const fields = snapshot.editorial?.fields ?? {};
   const shows = (element: TitleElement) => !editorial.hidden.includes(element);
@@ -122,13 +128,15 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
   const style = { classic: [26, 17, 11], ornamental: [31, 19, 19], essential: [22, 15, 8] }[options.preset];
   const ornament = options.ornaments && options.preset !== "essential";
   const makeText = (content: LiteralInline[], number: number, family: FontFamily, strong: FontFamily, step: number, gap: number, lineWidth = usableWidth): Text =>
-    ({ lines: wrapPrintText(content, family, strong, number, lineWidth, true), size: number, step, gap });
+    ({ lines: wrapPrintText(content, family, strong, number, lineWidth, true,
+      italic && boldItalic ? { italic: family === bold ? boldItalic : italic, boldItalic } : undefined), size: number, step, gap });
   const prepared = new Map<PrintItem, Text>();
   for (const item of [...front, ...items]) {
     if (item.kind === "text") {
-      const indent = item.style === "quote" ? 16 : item.style === "editorial" ? 10 : 0;
-      prepared.set(item, { ...makeText(item.content, bodySize, regular, bold, bodyStep, bodyStep * (indent ? .6 : .42),
-        usableWidth - indent * 2), indent });
+      const marker = item.marker ? wrapPrintText(printText(item.marker), regular, bold, bodySize, usableWidth)[0] : undefined;
+      const indent = marker ? Math.max(19, marker.width + 9) : item.style === "quote" ? 16 : item.style === "editorial" ? 10 : 0;
+      prepared.set(item, { ...makeText(item.content, bodySize, regular, bold, bodyStep, bodyStep * (marker ? .1 : indent ? .6 : .42),
+        usableWidth - indent * 2), indent, marker });
     }
     if (item.kind === "heading") {
       const size = style[item.level - 1];
@@ -163,6 +171,9 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
       let count = Math.min(room, remaining);
       if (count === remaining - 1 && count > 1) count--;
       if (!count || (remaining > 1 && count < 2)) { addPage(); continue; }
+      if (position === 0 && text.marker) {
+        page().commands.push({ kind: "line", line: text.marker, size: text.size, x: left(), y: cursor - text.size });
+      }
       for (const line of text.lines.slice(position, position + count)) drawLine(line, text.size, text.step, text.indent);
       position += count;
     }

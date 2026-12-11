@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/libri/\\[id\\]/stampa/genera": [
-      "./node_modules/@fontsource/lora/files/lora-latin*-{400,700}-normal.woff",
+      "./node_modules/@fontsource/lora/files/lora-latin*-{400,700}-{normal,italic}.woff",
       "./node_modules/@fontsource/cormorant-garamond/files/cormorant-garamond-latin*-700-normal.woff",
     ],
   },

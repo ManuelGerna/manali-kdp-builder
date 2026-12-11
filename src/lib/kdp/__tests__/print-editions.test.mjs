@@ -345,6 +345,38 @@ test("per-image overrides paginate real PDF images, subsection text and the inde
   }
 });
 
+test("the exported PDF prints editorial lists, embedded italics and a titoletto outside the table of contents", async () => {
+  const sample = structuredClone(snapshot);
+  const section = sample.sections.find(row => row.id === chapter.id);
+  const node = section.settings.editorial_text_v2.groups.opening.nodes.find(item => item.kind === "text" && item.doc.content.length);
+  const label = literalParagraph("Rito tipografico di prova");
+  label.attrs.format = "heading";
+  const prose = literalParagraph("Corsivo persistente nel PDF");
+  prose.content[0].marks = [{ type: "bold" }, { type: "italic" }];
+  const list = ["Voce puntata", "Prima numerata", "Seconda numerata"].map((text, index) => {
+    const paragraph = literalParagraph(text);
+    paragraph.attrs.format = index === 0 ? "bullet" : "numbered";
+    return paragraph;
+  });
+  node.doc.content.unshift(label, prose, ...list);
+  const edition = await generatePrintInterior(sample, loadImage);
+  const source = buildPrintSource(sample).items;
+  assert(source.some(item => item.kind === "label" && item.content[0]?.text === "Rito tipografico di prova"));
+  assert(!source.some(item => item.kind === "heading" && item.text === "Rito tipografico di prova"));
+  const document = await PDFDocument.load(edition.bytes);
+  const fonts = document.context.enumerateIndirectObjects()
+    .map(([, object]) => object instanceof PDFDict ? object.get(PDFName.of("BaseFont"))?.toString() : null);
+  assert(fonts.some(name => /Lora.*BoldItalic/i.test(name ?? "")));
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const task = getDocument({ data: Uint8Array.from(edition.bytes) });
+  try {
+    const pdf = await task.promise;
+    const lines = [];
+    for (let n = 1; n <= pdf.numPages; n++) lines.push(...(await (await pdf.getPage(n)).getTextContent()).items.map(item => item.str ?? ""));
+    assert.match(lines.join(" ").replace(/\s+/gu, " "), /Rito tipografico di prova.*Corsivo persistente nel PDF.*•\s+Voce puntata.*1\.\s+Prima numerata.*2\.\s+Seconda numerata/);
+  } finally { await task.destroy(); }
+});
+
 test("print ranges, spine coefficients, external PDF validation and printable cover geometry", async () => {
   for (const [interior_type, paper_type, min, max, multiplier] of [
     ["black_and_white", "white", 24, 828, 0.002252], ["black_and_white", "cream", 24, 776, 0.0025],

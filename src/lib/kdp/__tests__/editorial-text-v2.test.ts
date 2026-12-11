@@ -7,7 +7,7 @@ import { ariesFixture, attachMaps } from "../__fixtures__/editorial-fixture.ts";
 import { bootstrapEditorialMaps } from "../editorial-hierarchy.ts";
 import { convertEditorialGroupV2, convertEditorialSectionV2, readEditorialSectionText, restoreEditorialGroupV1,
   sameEditorialJson, parseEditorialGroupV2, parseLiteralDocument, paragraphLiteralText, literalParagraph, editorialSectionTextProjection } from "../editorial-text-v2.ts";
-import { editorialTextV2Extensions } from "../editorial-text-v2-schema.ts";
+import { editorialTextV2Extensions, fromWritingDocument, toWritingDocument } from "../editorial-text-v2-schema.ts";
 import { createEditorialTextDraftV2, readEditorialTextDraftV2, textDraftV2Dirty, textDraftV2Stale, acknowledgeEditorialTextV2 } from "../editorial-text-v2-draft.ts";
 import { editorialTextV2LocalEnabled, isEditorialTextV2Canary, EDITORIAL_TEXT_V2_CANARY } from "../editorial-text-v2-gate.ts";
 
@@ -43,9 +43,27 @@ test("V2 preserves literal punctuation, Unicode, spaces, blank lines, mixed term
   if (doc.kind !== "text") return;
   assert.equal(doc.doc.content.length, 3);
   assert.deepEqual(doc.doc.content.map(paragraphLiteralText), [blocks[0].title, blocks[0].body, ""]);
-  const schema = getSchema(editorialTextV2Extensions()); const parsed = schema.nodeFromJSON(doc.doc); parsed.check();
-  assert.ok(sameEditorialJson(parsed.toJSON(), doc.doc));
+  const schema = getSchema(editorialTextV2Extensions()); const parsed = schema.nodeFromJSON(toWritingDocument(doc.doc)); parsed.check();
+  assert.ok(sameEditorialJson(fromWritingDocument(parsed.toJSON()), doc.doc));
   assert.deepEqual(convertEditorialGroupV2("s", null, []).nodes[0], { kind: "text", id: "segment:opening:start", source_ids: [], doc: { type: "doc", content: [] } });
+});
+
+test("Rich paragraphs round-trip through native lists without changing marks, provenance or literal breaks", () => {
+  const doc = { type: "doc" as const, content: [literalParagraph("Titolo"), literalParagraph("Prima\ncontinuazione"),
+    literalParagraph("Seconda"), literalParagraph("Una voce"), literalParagraph("Testo")] };
+  doc.content[0].attrs.format = "heading";
+  doc.content[1].attrs.format = "numbered";
+  doc.content[2].attrs.format = "numbered";
+  doc.content[3].attrs.format = "bullet";
+  const text = doc.content[1].content![0];
+  if (text.type === "text") text.marks = [{ type: "bold" }, { type: "italic" }];
+  const schema = getSchema(editorialTextV2Extensions());
+  const editorDocument = schema.nodeFromJSON(toWritingDocument(doc));
+  editorDocument.check();
+  assert.deepEqual(editorDocument.toJSON().content.map((node: { type: string }) => node.type), ["paragraph", "orderedList", "bulletList", "paragraph"]);
+  assert.deepEqual(fromWritingDocument(editorDocument.toJSON()), doc);
+  const empty = { type: "doc" as const, content: [] };
+  assert.deepEqual(fromWritingDocument(schema.nodeFromJSON(toWritingDocument(empty)).toJSON()), empty);
 });
 
 test("V2 retains images and structural/hidden records at immutable boundaries, with text on both sides", () => {

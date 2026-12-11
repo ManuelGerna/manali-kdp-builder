@@ -1,11 +1,29 @@
-import type { EditorialTextGroupV2, LiteralDocument } from "@/lib/kdp/editorial-text-v2";
+import { editorialParagraphFormat, type EditorialTextGroupV2, type LiteralDocument, type LiteralParagraph } from "@/lib/kdp/editorial-text-v2";
 import { EditorialImagePreview } from "./editorial-image-forms";
 
 export function EditorialDocumentV2({ doc, print = false }: { doc: LiteralDocument; print?: boolean }) {
-  return <div className="editorial-v2-document">{doc.content.filter(p => !print || p.attrs.visibility === "print").map((p, index) =>
-    <p key={index}>{(p.content ?? []).map((node, i) => node.type === "hardBreak" ? <br key={i} /> :
-      node.marks?.some(mark => mark.type === "bold") ? <strong key={i}>{node.text}</strong> : <span key={i}>{node.text}</span>)}
-      {!p.content?.length && <br />}</p>)}</div>;
+  const paragraphs = doc.content.filter(p => !print || p.attrs.visibility === "print");
+  const groups: { format: ReturnType<typeof editorialParagraphFormat>; paragraphs: LiteralParagraph[] }[] = [];
+  for (const paragraph of paragraphs) {
+    const format = editorialParagraphFormat(paragraph);
+    const previous = groups.at(-1);
+    if ((format === "bullet" || format === "numbered") && previous?.format === format) previous.paragraphs.push(paragraph);
+    else groups.push({ format, paragraphs: [paragraph] });
+  }
+  function content(p: LiteralParagraph) {
+    if (!p.content?.length) return <br />;
+    return p.content.map((node, i) => {
+      if (node.type === "hardBreak") return <br key={i} />;
+      const text = node.marks?.some(mark => mark.type === "italic") ? <em>{node.text}</em> : node.text;
+      return node.marks?.some(mark => mark.type === "bold") ? <strong key={i}>{text}</strong> : <span key={i}>{text}</span>;
+    });
+  }
+  return <div className="editorial-v2-document">{groups.map(({ format, paragraphs }, index) => {
+    if (format === "heading") return <h4 key={index}>{content(paragraphs[0])}</h4>;
+    if (format === "body") return <p key={index}>{content(paragraphs[0])}</p>;
+    const List = format === "bullet" ? "ul" : "ol";
+    return <List key={index}>{paragraphs.map((p, i) => <li key={i}>{content(p)}</li>)}</List>;
+  })}</div>;
 }
 
 export function EditorialGroupV2View({ group, images = {}, print = false }: {

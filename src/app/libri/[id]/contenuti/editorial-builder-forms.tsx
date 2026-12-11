@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useId } from "react";
+import { useActionState, useId, useTransition, type FormEvent } from "react";
 import { useFormStatus } from "react-dom";
 import {
   createEditorialSubsectionAction,
@@ -17,6 +17,7 @@ import { EditorialRevisionInput, EditorialDisclosure, useEditorialDraftForm } fr
 import type { KdpSectionBlock } from "@/lib/kdp/section-blocks";
 import type { KdpSection } from "@/lib/kdp/sections";
 import { sectionPrintSettings } from "@/lib/kdp/editorial-details";
+import { useEditorialOperationFeedback } from "./editorial-controls";
 
 const EMPTY_SECTION_STATE: SectionFormState = { message: null };
 
@@ -251,8 +252,9 @@ export function AddEditorialSubsectionForm({
 }) {
   const fieldId = useId();
   const draft = useEditorialDraftForm(`add-subsection:${sectionId}`);
+  const { pending, submit } = useSubsectionChange(createEditorialSubsectionAction, "Sottosezione aggiunta.", { reset: true });
   return (
-    <form {...draft} action={createEditorialSubsectionAction} className="form-grid editorial-compact-form">
+    <form {...draft} onSubmit={submit} method="post" className="form-grid editorial-compact-form">
       <input name="book_id" type="hidden" value={bookId} />
       <input name="section_id" type="hidden" value={sectionId} />
       <EditorialRevisionInput />
@@ -265,7 +267,7 @@ export function AddEditorialSubsectionForm({
           required
         />
       </div>
-      <SubmitButton label="Aggiungi sottosezione" pendingLabel="Creazione..." />
+      <button className="button" disabled={pending}>Aggiungi sottosezione</button>
     </form>
   );
 }
@@ -299,25 +301,50 @@ export function AddEditorialTextForm({
   );
 }
 
+function useSubsectionChange(action: typeof moveEditorialSubsectionAction, success: string,
+  { confirmation, reset }: { confirmation?: string; reset?: boolean } = {}) {
+  const [pending, start] = useTransition();
+  const feedback = useEditorialOperationFeedback();
+  return { pending, submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending || (confirmation && !window.confirm(confirmation))) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    feedback?.({ group: undefined, state: "pending", message: "Salvataggio in corso" });
+    start(async () => {
+      try {
+        const result = await action(data);
+        if (reset && !result.error) form.reset();
+        feedback?.({ group: undefined, state: result.error ? "error" : "saved", message: result.error ?? success });
+      } catch {
+        feedback?.({ group: undefined, state: "error", message: "Salvataggio non confermato. Verifica prima di riprovare." });
+      }
+    });
+  } };
+}
+
 export function MoveEditorialSubsectionForm({
   bookId,
   direction,
   sectionId,
   subsectionId,
+  disabled,
 }: {
   bookId: string;
   direction: "up" | "down";
   sectionId: string;
   subsectionId: string;
+  disabled: boolean;
 }) {
+  const { pending, submit } = useSubsectionChange(moveEditorialSubsectionAction, "Sottosezione spostata.");
   return (
-    <form action={moveEditorialSubsectionAction} className="inline-form">
+    <form onSubmit={submit} method="post" className="inline-form">
       <input name="book_id" type="hidden" value={bookId} />
       <input name="section_id" type="hidden" value={sectionId} />
       <EditorialRevisionInput />
       <input name="subsection_id" type="hidden" value={subsectionId} />
       <input name="direction" type="hidden" value={direction} />
-      <SubmitButton className="ghost-button editorial-small-button" label={direction === "up" ? "Sposta su" : "Sposta giù"} pendingLabel="Spostamento..." />
+      <button className="ghost-button editorial-small-button" disabled={pending || disabled}>{direction === "up" ? "Sposta sopra" : "Sposta sotto"}</button>
     </form>
   );
 }
@@ -333,21 +360,15 @@ export function DeleteEditorialSubsectionForm({
   subsectionId: string;
   title: string;
 }) {
+  const { pending, submit } = useSubsectionChange(deleteEditorialSubsectionAction, "Sottosezione eliminata.",
+    { confirmation: `Eliminare «${title}»? Verranno eliminati anche il testo e le immagini della sottosezione.` });
   return (
-    <form
-      action={deleteEditorialSubsectionAction}
-      className="inline-form"
-      onSubmit={(event) => {
-        if (!window.confirm(`Eliminare "${title}" e tutti i suoi contenuti?`)) {
-          event.preventDefault();
-        }
-      }}
-    >
+    <form onSubmit={submit} method="post" className="inline-form">
       <input name="book_id" type="hidden" value={bookId} />
       <input name="section_id" type="hidden" value={sectionId} />
       <EditorialRevisionInput />
       <input name="subsection_id" type="hidden" value={subsectionId} />
-      <SubmitButton className="danger-button editorial-small-button" label="Elimina sottosezione" pendingLabel="Eliminazione..." />
+      <button className="danger-button editorial-small-button" disabled={pending}>Elimina sottosezione</button>
     </form>
   );
 }

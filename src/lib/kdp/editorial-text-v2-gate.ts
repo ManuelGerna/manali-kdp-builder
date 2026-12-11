@@ -16,3 +16,7 @@ export function editorialTextV2LocalEnabled(env: Record<string, string | undefin
     return ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
   } catch { return false; }
 }
+
+export function editorialRichTextEnabled(env: Record<string, string | undefined> = process.env) {
+  return env.EDITORIAL_CONTINUOUS_FORMATTING !== "0";
+}

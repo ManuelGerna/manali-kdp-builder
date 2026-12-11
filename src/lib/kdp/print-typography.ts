@@ -16,10 +16,10 @@ export type PrintLine = { spans: PrintSpan[]; width: number };
 
 const files = new Map<string, Promise<Buffer>>();
 
-export async function embedPrintFamily(pdf: PDFDocument, family: string, weight: number): Promise<FontFamily> {
+export async function embedPrintFamily(pdf: PDFDocument, family: string, weight: number, style = "normal"): Promise<FontFamily> {
   pdf.registerFontkit(fontkit);
   return Promise.all(["latin", "latin-ext"].map(async subset => {
-    const file = join(process.cwd(), "node_modules", "@fontsource", family, "files", `${family}-${subset}-${weight}-normal.woff`);
+    const file = join(process.cwd(), "node_modules", "@fontsource", family, "files", `${family}-${subset}-${weight}-${style}.woff`);
     if (!files.has(file)) files.set(file, readFile(file));
     const font = await pdf.embedFont(await files.get(file)!, { subset: true });
     return { font, chars: new Set(font.getCharacterSet()) };
@@ -41,6 +41,7 @@ export function wrapPrintText(
   size: number,
   maxWidth: number,
   drawEditorialMarkers = false,
+  slanted?: { italic: FontFamily; boldItalic: FontFamily },
 ): PrintLine[] {
   const lines: PrintLine[] = [];
   let line: PrintLine = { spans: [], width: 0 };
@@ -77,7 +78,9 @@ export function wrapPrintText(
       endLine();
       continue;
     }
-    const family = run.marks?.length ? bold : regular;
+    const strong = run.marks?.some(mark => mark.type === "bold");
+    const italic = run.marks?.some(mark => mark.type === "italic");
+    const family = italic && slanted ? (strong ? slanted.boldItalic : slanted.italic) : strong ? bold : regular;
     for (const token of run.text.match(/[^ \t]+|[ \t]+/gu) ?? []) {
       // Tabs retain their position as four printable spaces. Soft wrapping only changes line geometry.
       const printable = token.replaceAll("\t", "    ");

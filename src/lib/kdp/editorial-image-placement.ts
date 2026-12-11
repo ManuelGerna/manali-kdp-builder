@@ -2,25 +2,11 @@ import type { KdpSectionBlock } from "./section-blocks.ts";
 import type { KdpSection } from "./sections.ts";
 import { buildEditorialBlockHierarchy, orderEditorialBlocks, readEditorialMap } from "./editorial-hierarchy.ts";
 import { convertEditorialGroupV2, readEditorialSectionText, type EditorialTextGroupV2 } from "./editorial-text-v2.ts";
+import { leadingEditorialImages, readImagePlacement, type ImagePlacement } from "./editorial-images.ts";
+export { leadingEditorialImages, readImagePlacement, type ImagePlacement } from "./editorial-images.ts";
 
-export type ImagePlacement = { scope: "group" | "chapter"; subsection_id: string | null; edge: "before" | "after" };
 export type ImageMoveDirection = "up" | "down" | "first" | "last";
 type MoveUnit = { id: string; rows: string[]; text?: true };
-export function readImagePlacement(notes: string | null): ImagePlacement | null {
-  try {
-    const p = JSON.parse(notes ?? "{}").placement;
-    return p && ["group", "chapter"].includes(p.scope) && ["before", "after"].includes(p.edge) &&
-      (p.subsection_id === null || typeof p.subsection_id === "string") ? p : null;
-  } catch { return null; }
-}
-
-export function leadingEditorialImages(blocks: { block_type: string; editor_notes: string | null }[]) {
-  const firstText = blocks.findIndex(block => {
-    const placement = readImagePlacement(block.editor_notes);
-    return block.block_type !== "image" || placement?.scope !== "group" || placement.edge !== "before";
-  });
-  return firstText === -1 ? blocks.length : firstText;
-}
 
 function isChapterImage(block: { block_type: string; editor_notes: string | null }) {
   return block.block_type === "image" && readImagePlacement(block.editor_notes)?.scope === "chapter";

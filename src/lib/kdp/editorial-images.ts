@@ -1,3 +1,21 @@
+export type ImagePlacement = { scope: "group" | "chapter"; subsection_id: string | null; edge: "before" | "after" };
+
+export function readImagePlacement(notes: string | null): ImagePlacement | null {
+  try {
+    const p = JSON.parse(notes ?? "{}").placement;
+    return p && ["group", "chapter"].includes(p.scope) && ["before", "after"].includes(p.edge) &&
+      (p.subsection_id === null || typeof p.subsection_id === "string") ? p : null;
+  } catch { return null; }
+}
+
+export function leadingEditorialImages(blocks: { block_type: string; editor_notes: string | null }[]) {
+  const firstText = blocks.findIndex(block => {
+    const placement = readImagePlacement(block.editor_notes);
+    return block.block_type !== "image" || placement?.scope !== "group" || placement.edge !== "before";
+  });
+  return firstText === -1 ? blocks.length : firstText;
+}
+
 export type ImagePageBreak = "inherit" | "next" | "same";
 
 export function editorialImagePageBreak(notes: string | null): ImagePageBreak {

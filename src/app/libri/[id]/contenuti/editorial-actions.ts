@@ -16,7 +16,7 @@ import { validateEditorialImage } from "@/lib/kdp/editorial-images";
 import { cleanupEditorialImages } from "@/lib/kdp/editorial-image-storage";
 import { parseTextChanges, type TextChange } from "@/lib/kdp/editorial-text-editor";
 import { parseEditorialGroupV2, readEditorialSectionText, sameEditorialJson, type EditorialTextGroupV2 } from "@/lib/kdp/editorial-text-v2";
-import { editorialTextV2LocalEnabled, isEditorialTextV2Canary } from "@/lib/kdp/editorial-text-v2-gate";
+import { editorialRichTextEnabled, editorialTextV2LocalEnabled, isEditorialTextV2Canary } from "@/lib/kdp/editorial-text-v2-gate";
 import { planEditorialImageMove, planEditorialImagePlacement, readImagePlacement, type ImagePlacement } from "@/lib/kdp/editorial-image-placement";
 import type { KdpSectionBlock } from "@/lib/kdp/section-blocks";
 
@@ -56,8 +56,8 @@ export type EditorialTextV2SaveState = {
 };
 export async function saveEditorialTextV2Action(_state: EditorialTextV2SaveState, form: FormData): Promise<EditorialTextV2SaveState> {
   try {
-    const localV2 = editorialTextV2LocalEnabled();
-    if (!localV2 && !isEditorialTextV2Canary(field(form, "book_id"), field(form, "section_id"), optional(form, "subsection_id"))) {
+    const enabled = editorialRichTextEnabled() || editorialTextV2LocalEnabled();
+    if (!enabled && !isEditorialTextV2Canary(field(form, "book_id"), field(form, "section_id"), optional(form, "subsection_id"))) {
       throw new Error("V2 non è attivato per questo gruppo.");
     }
     const expected = JSON.parse(field(form, "expected_group")) as EditorialTextGroupV2;
@@ -67,7 +67,7 @@ export async function saveEditorialTextV2Action(_state: EditorialTextV2SaveState
     const id = optional(form, "subsection_id");
     const read = readEditorialSectionText(c.section, c.blocks);
     const current = id === null ? read.opening : read.subsections.find(sub => sub.marker.id === id)?.text;
-    if (!localV2 && current?.format !== "v2") throw new Error("V2 non è attivato per questo gruppo.");
+    if (!enabled && current?.format !== "v2") throw new Error("V2 non è attivato per questo gruppo.");
     if (!current || !sameEditorialJson(current.group, expected) || group.subsection_id !== id) throw new Error("Il contenuto è cambiato.");
     const result = await applyEditorialChange(c.client, { bookId: c.bookId, sectionId: c.sectionId, revision: c.map.revision,
       order: c.blocks.map(b => b.id), change: { operation: "save_text_v2", subsection_id: id,
@@ -160,23 +160,36 @@ export async function createEditorialSectionAction(_state: SectionFormState, for
   redirect(path(form, undefined, "created"));
 }
 export async function createEditorialSubsectionAction(form: FormData) {
-  return run(form, () => ({ operation: "add_subsection", title: field(form, "title") }), "subsection_created");
+  try {
+    await change(form, () => ({ operation: "subsection_structure",
+      change: { operation: "add_subsection", title: field(form, "title") } }));
+    return {};
+  } catch (cause) { return { error: cause instanceof Error ? cause.message : editorialRpcError(null) }; }
 }
 export async function createEditorialTextAction(form: FormData) {
   return run(form, () => ({ operation: "add_text", body: field(form, "body"), subsection_id: optional(form, "subsection_id") }), "text_block_created");
 }
 export async function deleteEditorialSubsectionAction(form: FormData) {
-  return run(form, () => ({ operation: "delete_subsection", block_id: field(form, "subsection_id") }), "subsection_deleted");
+  try {
+    await change(form, () => ({ operation: "subsection_structure",
+      change: { operation: "delete_subsection", block_id: field(form, "subsection_id") } }));
+    return {};
+  } catch (cause) { return { error: cause instanceof Error ? cause.message : editorialRpcError(null) }; }
 }
 export async function deleteEditorialTextAction(form: FormData) {
   return run(form, () => ({ operation: "delete_text", block_id: field(form, "block_id") }), "block_deleted");
 }
 export async function moveEditorialSubsectionAction(form: FormData) {
-  return run(form, ({ blocks, map }) => {
-    const direction = field(form, "direction");
-    if (direction !== "up" && direction !== "down") throw new Error("Spostamento non valido.");
-    return { operation: "reorder", order: planEditorialSubsectionMove(blocks, field(form, "subsection_id"), direction, map) };
-  }, "subsection_reordered");
+  try {
+    await change(form, ({ blocks, map }) => {
+      const direction = field(form, "direction");
+      if (direction !== "up" && direction !== "down") throw new Error("Spostamento non valido.");
+      return { operation: "subsection_structure", change: {
+        operation: "reorder", order: planEditorialSubsectionMove(blocks, field(form, "subsection_id"), direction, map),
+      } };
+    });
+    return {};
+  } catch (cause) { return { error: cause instanceof Error ? cause.message : editorialRpcError(null) }; }
 }
 export async function moveEditorialTextAction(form: FormData) {
   return run(form, ({ blocks, map }) => {
@@ -188,13 +201,14 @@ export async function moveEditorialTextAction(form: FormData) {
 }
 export async function updateEditorialBlockAction(_state: SectionFormState, form: FormData): Promise<SectionFormState> {
   try {
-    await change(form, ({ blocks }) => {
+    await change(form, ({ blocks, map }) => {
       const id = field(form, "block_id");
       const block = blocks.find(row => row.id === id);
       if (!block) throw new Error("Blocco non disponibile.");
       const body = form.has("block_body") ? optional(form, "block_body") : block.body;
-      return { operation: "update_text", block_id: id, title: optional(form, "block_title"),
+      const update = { operation: "update_text", block_id: id, title: optional(form, "block_title"),
         body: (body ?? "").replace(/\r\n?/g, "\n") === (block.body ?? "").replace(/\r\n?/g, "\n") ? block.body : body };
+      return map.subsections.some(marker => marker.heading_block_id === id) ? { operation: "subsection_structure", change: update } : update;
     });
   } catch (cause) { return { message: cause instanceof Error ? cause.message : editorialRpcError(null) }; }
   redirect(path(form, undefined, "block_updated"));

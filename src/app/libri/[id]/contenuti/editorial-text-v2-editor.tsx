@@ -1,10 +1,11 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
-import { EditorContent, useEditor, type Editor, type JSONContent } from "@tiptap/react";
+import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import { joinBackward, joinForward } from "@tiptap/pm/commands";
 import { useRouter } from "next/navigation";
-import { editorialTextV2Extensions } from "@/lib/kdp/editorial-text-v2-schema";
-import { documentLiteralText, parseLiteralDocument, sameEditorialJson, type EditorialTextGroupV2, type LiteralDocument } from "@/lib/kdp/editorial-text-v2";
+import { editorialTextV2Extensions, fromWritingDocument, toWritingDocument } from "@/lib/kdp/editorial-text-v2-schema";
+import { documentLiteralText, sameEditorialJson, type EditorialTextGroupV2, type LiteralDocument } from "@/lib/kdp/editorial-text-v2";
 import { acknowledgeEditorialTextV2, createEditorialTextDraftV2, readEditorialTextDraftV2, textDraftV2Dirty, textDraftV2Stale } from "@/lib/kdp/editorial-text-v2-draft";
 import { useEditorialTextV2DraftCache } from "./editorial-disclosure";
 import { saveEditorialTextV2Action, type EditorialTextV2SaveState } from "./editorial-actions";
@@ -13,19 +14,74 @@ import { EditorialImageNode } from "./editorial-image-forms";
 import { EditorialSaveBar } from "./editorial-controls";
 import { imageMoveUnitsV2, readImagePlacement } from "@/lib/kdp/editorial-image-placement";
 
-export function TextSegment({ doc, readOnly, onChange, onFocus, allowBold = true }: {
+function TextFormatTools({ editor, readOnly }: { editor: Editor | null; readOnly: boolean }) {
+  const active = useEditorState({ editor, selector: ({ editor }) => ({
+    bold: editor?.isActive("bold"),
+    italic: editor?.isActive("italic"),
+    bullet: editor?.isActive("bulletList"),
+    numbered: editor?.isActive("orderedList"),
+    heading: editor?.isActive("paragraph", { format: "heading" }) ||
+      editor?.isActive("paragraph", { format: null, field: "title" }),
+  }) });
+  if (!editor || !active) return null;
+  const paragraph = (format: "heading" | "body") => {
+    const chain = editor.chain().focus();
+    if (editor.isActive("listItem")) chain.liftListItem("listItem");
+    chain.command(({ tr, state }) => {
+      state.doc.nodesBetween(state.selection.from, state.selection.to, (node, pos) => {
+        if (node.type.name !== "paragraph") return;
+        if (format === "body" && node.attrs.field === "title" && !node.attrs.format) {
+          tr.removeMark(pos + 1, pos + node.nodeSize - 1, state.schema.marks.bold);
+        }
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs, format });
+      });
+      return true;
+    }).run();
+  };
+  const actions = [
+    { label: "Grassetto", short: "G", pressed: active.bold, run: () => editor.chain().focus().toggleBold().run() },
+    { label: "Corsivo", short: "C", pressed: active.italic, run: () => editor.chain().focus().toggleItalic().run() },
+    { label: "Elenco puntato", short: "•", pressed: active.bullet, run: () => editor.chain().focus().toggleBulletList().run() },
+    { label: "Elenco numerato", short: "1.", pressed: active.numbered, run: () => editor.chain().focus().toggleOrderedList().run() },
+    { label: "Titoletto interno", short: "Titoletto", pressed: active.heading, run: () => paragraph(active.heading ? "body" : "heading") },
+    { label: "Rimuovi formattazione", short: "Rimuovi stile", run: () => {
+      editor.chain().focus().unsetAllMarks().run();
+      paragraph("body");
+    } },
+  ];
+  return <div className="editorial-format-tools" role="group" aria-label="Formattazione del testo">
+    {actions.map(({ label, short, pressed, run }) => <button key={label} type="button" className="ghost-button"
+      aria-label={label} title={label} aria-pressed={pressed} disabled={readOnly}
+      onMouseDown={event => event.preventDefault()} onClick={run}>{short}</button>)}
+  </div>;
+}
+
+export function TextSegment({ doc, readOnly, onChange, onFocus, showTools = true, allowBold = true }: {
   doc: LiteralDocument; readOnly: boolean; onChange: (doc: LiteralDocument) => void; onFocus?: (editor: Editor) => void;
   allowBold?: boolean;
+  showTools?: boolean;
 }) {
   const callbacks = useRef({ onChange, onFocus }); callbacks.current = { onChange, onFocus };
   const editor = useEditor({
-    extensions: editorialTextV2Extensions(allowBold), content: doc as JSONContent, immediatelyRender: false,
+    extensions: editorialTextV2Extensions(allowBold), content: toWritingDocument(doc), immediatelyRender: false,
     enableInputRules: false, enablePasteRules: false,
     parseOptions: { preserveWhitespace: "full" },
-    editorProps: { attributes: { role: "textbox", "aria-multiline": "true", "aria-label": "Testo continuo", spellcheck: "false" } },
+    editorProps: {
+      attributes: { role: "textbox", "aria-multiline": "true", "aria-label": "Testo continuo", spellcheck: "false" },
+      handleKeyDown(view, event) {
+        const { empty, $from } = view.state.selection;
+        if (!empty || !$from.depth || $from.parent.type.name !== "paragraph") return false;
+        const backwards = event.key === "Backspace" && !$from.parentOffset;
+        const forwards = event.key === "Delete" && $from.parentOffset === $from.parent.content.size;
+        if (!backwards && !forwards) return false;
+        const adjacent = backwards ? view.state.doc.resolve($from.before()).nodeBefore : view.state.doc.resolve($from.after()).nodeAfter;
+        if (adjacent?.type.name !== "paragraph") return false;
+        if (adjacent.attrs.visibility !== $from.parent.attrs.visibility || adjacent.attrs.layout !== $from.parent.attrs.layout) return true;
+        return (backwards ? joinBackward : joinForward)(view.state, view.dispatch);
+      },
+    },
     onUpdate({ editor }) {
-      const json = editor.getJSON();
-      callbacks.current.onChange(parseLiteralDocument({ ...json, content: json.content ?? [] }));
+      callbacks.current.onChange(fromWritingDocument(editor.getJSON()));
     },
     onFocus({ editor }) { callbacks.current.onFocus?.(editor); },
   });
@@ -33,13 +89,15 @@ export function TextSegment({ doc, readOnly, onChange, onFocus, allowBold = true
   useEffect(() => { editor?.setEditable(!readOnly, false); }, [editor, readOnly]);
   useEffect(() => {
     if (!editor) return;
-    const current = editor.getJSON();
-    const literal = parseLiteralDocument({ ...current, content: current.content ?? [] });
+    const literal = fromWritingDocument(editor.getJSON());
     if (allowBold ? !sameEditorialJson(literal, doc) : documentLiteralText(literal) !== documentLiteralText(doc)) {
-      editor.commands.setContent(doc as JSONContent, { emitUpdate: false, parseOptions: { preserveWhitespace: "full" } });
+      editor.commands.setContent(toWritingDocument(doc), { emitUpdate: false, parseOptions: { preserveWhitespace: "full" } });
     }
   }, [editor, doc, allowBold]);
-  return <EditorContent editor={editor} className="editorial-v2-segment" />;
+  return <div className="editorial-v2-segment">
+    {allowBold && showTools && <TextFormatTools editor={editor} readOnly={readOnly} />}
+    <EditorContent editor={editor} />
+  </div>;
 }
 
 const initial: EditorialTextV2SaveState = { status: "idle", message: null };
@@ -52,6 +110,7 @@ export function EditorialTextV2Editor({ bookId, sectionId, revision, group, imag
   const [draft, setDraft] = useState(() => cache?.get(key) ?? createEditorialTextDraftV2(group, revision));
   const [restored, setRestored] = useState(false);
   const [storageFailed, setStorageFailed] = useState(false);
+  const [activeSegment, setActiveSegment] = useState<string>();
   const [state, action, pending] = useActionState(saveEditorialTextV2Action, initial);
   const router = useRouter();
   const dirty = textDraftV2Dirty(draft);
@@ -88,6 +147,7 @@ export function EditorialTextV2Editor({ bookId, sectionId, revision, group, imag
     className="editorial-text-editor editorial-text-v2-editor scroll-target" aria-label="Editor del testo">
     <div className="editorial-writing-surface">
       {draft.group.nodes.map(node => node.kind === "text" ? (!node.source_ids.length && !node.doc.content.length && (hasText || node.id !== emptyTextId) ? null : <TextSegment key={node.id} doc={node.doc} readOnly={pending || !restored}
+        showTools={activeSegment === node.id} onFocus={() => setActiveSegment(node.id)}
         onChange={doc => setDraft(current => ({ ...current, group: { ...current.group, nodes: current.group.nodes.map(n => n.id === node.id && n.kind === "text" ? { ...n, doc } : n) } }))} />) :
         (() => {
           const block = draft.group.source.blocks.find(b => b.id === node.id)!;

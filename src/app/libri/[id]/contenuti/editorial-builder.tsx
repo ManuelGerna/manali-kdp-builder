@@ -1,10 +1,10 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { EditorialImageForm } from "./editorial-image-forms";
 import { EditorialMenu, EditorialPencil, EditorialSectionGuard } from "./editorial-controls";
 import { EditorialSubsectionTextEditor } from "./editorial-text-editor";
-import { openingTextSnapshots } from "@/lib/kdp/editorial-text-editor";
+import { changedSubsectionTexts, openingTextSnapshots, readSubsectionTextDraft } from "@/lib/kdp/editorial-text-editor";
 import { readEditorialSectionText, type EditorialTextGroupRead } from "@/lib/kdp/editorial-text-v2";
 import { isEditorialTextV2Canary } from "@/lib/kdp/editorial-text-v2-gate";
 import { EditorialTextV2Editor } from "./editorial-text-v2-editor";
@@ -47,7 +47,15 @@ function GroupEditor({ section, blocks, revision, text, images, destinations, ch
   images: Record<string, { url?: string; alt?: string }>; destinations: { id: string; title: string }[]; children: ReactNode;
 }) {
   const localV2 = useContext(EditorialTextV2Context);
-  if (localV2 || (text.format === "v2" && isEditorialTextV2Canary(section.book_id, section.id, text.group.subsection_id))) {
+  const [recoverLegacy, setRecoverLegacy] = useState(false);
+  const draftKey = `editorial-text-v1:${section.book_id}:${section.id}:${text.group.subsection_id ?? "opening"}`;
+  useEffect(() => {
+    try {
+      const legacy = readSubsectionTextDraft(sessionStorage.getItem(draftKey));
+      setRecoverLegacy(!!legacy && !!changedSubsectionTexts(legacy).length);
+    } catch { /* The legacy editor continues to handle unavailable session storage. */ }
+  }, [draftKey]);
+  if ((localV2 && !recoverLegacy) || (text.format === "v2" && (localV2 || isEditorialTextV2Canary(section.book_id, section.id, text.group.subsection_id)))) {
     return <EditorialTextV2Editor bookId={section.book_id} sectionId={section.id} revision={revision} group={text.group} images={images}>
       <AddImageV2 bookId={section.book_id} sectionId={section.id} subsectionId={text.group.subsection_id ?? undefined} />
     </EditorialTextV2Editor>;
@@ -144,19 +152,19 @@ function EditorialSectionNode({ blocks, chapterNumber, index, section, sectionCo
                     <span className="editorial-node-label">Sottosezione</span><span>{subsectionTitle}</span>
                   </summary>
                   <div className="editorial-subsection-content">
-                    {!v2Mode && <div className="editorial-node-tools">
+                    <div className="editorial-node-tools">
                       <EditorialDisclosure className="editorial-title-edit">
                         <summary className="ghost-button" data-editorial-operation><EditorialPencil /> Modifica titolo</summary>
                         <div data-editorial-operation><EditEditorialBlockForm block={marker} subsection /></div>
                       </EditorialDisclosure>
                       <EditorialMenu label="Azioni della sottosezione">
                         <div className="editorial-menu-options" data-editorial-operation>
-                          {subsectionIndex > 0 && <MoveEditorialSubsectionForm bookId={section.book_id} direction="up" sectionId={section.id} subsectionId={marker.id} />}
-                          {subsectionIndex < hierarchy.subsections.length - 1 && <MoveEditorialSubsectionForm bookId={section.book_id} direction="down" sectionId={section.id} subsectionId={marker.id} />}
+                          <MoveEditorialSubsectionForm bookId={section.book_id} direction="up" sectionId={section.id} subsectionId={marker.id} disabled={subsectionIndex === 0} />
+                          <MoveEditorialSubsectionForm bookId={section.book_id} direction="down" sectionId={section.id} subsectionId={marker.id} disabled={subsectionIndex === hierarchy.subsections.length - 1} />
                           <DeleteEditorialSubsectionForm bookId={section.book_id} sectionId={section.id} subsectionId={marker.id} title={subsectionTitle} />
                         </div>
                       </EditorialMenu>
-                    </div>}
+                    </div>
                     <GroupEditor section={section} revision={map.revision} blocks={subsection.blocks} images={images} text={subsectionText} destinations={destinations}>
                       <AddImage bookId={section.book_id} sectionId={section.id} subsectionId={marker.id} />
                     </GroupEditor>
@@ -169,10 +177,10 @@ function EditorialSectionNode({ blocks, chapterNumber, index, section, sectionCo
               </div>;
             })}
           </div>
-          {!v2Mode && <EditorialDisclosure className="editorial-add-panel">
+          <EditorialDisclosure className="editorial-add-panel">
             <summary className="secondary-button" data-editorial-operation>+ Aggiungi sottosezione</summary>
             <div data-editorial-operation><AddEditorialSubsectionForm bookId={section.book_id} sectionId={section.id} /></div>
-          </EditorialDisclosure>}
+          </EditorialDisclosure>
         </EditorialSectionGuard>
       </EditorialDisclosure>
   </EditorialRevisionContext.Provider>;

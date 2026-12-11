@@ -27,7 +27,7 @@ function setup({ enabled = true, revision = 0, error, uncertain = false, canary 
   const load = editorialTestRuntime({
     'next/cache': { revalidatePath: path => calls.push(['refresh', path]) },
     'next/navigation': { redirect() { throw new Error('No redirects from V2'); }, useRouter: () => ({ refresh() {} }) },
-    '@/lib/kdp/editorial-text-v2-gate': { editorialTextV2LocalEnabled: () => enabled, isEditorialTextV2Canary },
+    '@/lib/kdp/editorial-text-v2-gate': { editorialRichTextEnabled: () => false, editorialTextV2LocalEnabled: () => enabled, isEditorialTextV2Canary },
     '@/lib/supabase/server': { createClient: async () => { calls.push(['client']); return { auth: { getUser: async () => ({ data: { user: { id: 'owner' } } }) } }; } },
     '@/lib/kdp/editorial-book-mode': { getBookContentMode: async () => 'editorial' },
     '@/lib/kdp/sections': { listSections: async () => ({ data: [storedSection] }) },

@@ -1,13 +1,15 @@
 import type { KdpSectionBlock } from "./section-blocks.ts";
 import type { KdpSection } from "./sections.ts";
 import { buildEditorialBlockHierarchy, orderEditorialBlocks, readEditorialMap } from "./editorial-hierarchy.ts";
+import { leadingEditorialImages } from "./editorial-images.ts";
 
 export const EDITORIAL_TEXT_V2_KEY = "editorial_text_v2";
-export type LiteralInline = { type: "text"; text: string; marks?: { type: "bold" }[] }
+export type EditorialParagraphFormat = "body" | "heading" | "bullet" | "numbered";
+export type LiteralInline = { type: "text"; text: string; marks?: { type: "bold" | "italic" }[] }
   | { type: "hardBreak"; attrs: { ending: "\n" | "\r\n" | "\r" } };
 export type LiteralParagraph = {
   type: "paragraph";
-  attrs: { sourceId: string | null; field: "title" | "body" | null; visibility: string; layout: string };
+  attrs: { sourceId: string | null; field: "title" | "body" | null; visibility: string; layout: string; format?: EditorialParagraphFormat };
   content?: LiteralInline[];
 };
 export type LiteralDocument = { type: "doc"; content: LiteralParagraph[] };
@@ -52,12 +54,17 @@ export function splitEditorialParagraphs(text: string) {
 }
 export function documentLiteralText(doc: LiteralDocument) { return doc.content.map(paragraphLiteralText).join("\n\n"); }
 
+export function editorialParagraphFormat({ attrs }: LiteralParagraph): EditorialParagraphFormat {
+  return attrs.format ?? (attrs.field === "title" ? "heading" : "body");
+}
+
 export function parseLiteralDocument(value: unknown): LiteralDocument {
   const fail = () => { throw new Error("Documento V2 non valido."); };
   if (!record(value) || value.type !== "doc" || !Array.isArray(value.content) || Object.keys(value).some(k => !["type", "content"].includes(k))) return fail();
   for (const p of value.content) {
     if (!record(p) || p.type !== "paragraph" || Object.keys(p).some(k => !["type", "attrs", "content"].includes(k)) || !record(p.attrs) ||
-      Object.keys(p.attrs).sort().join(",") !== "field,layout,sourceId,visibility" ||
+      Object.keys(p.attrs).filter(key => key !== "format").sort().join(",") !== "field,layout,sourceId,visibility" ||
+      (p.attrs.format !== undefined && !["body", "heading", "bullet", "numbered"].includes(String(p.attrs.format))) ||
       !(p.attrs.sourceId === null || typeof p.attrs.sourceId === "string") || ![null, "title", "body"].includes(p.attrs.field as null) ||
       !["print", "hidden", "internal_only"].includes(String(p.attrs.visibility)) || typeof p.attrs.layout !== "string" ||
       (p.content !== undefined && !Array.isArray(p.content))) return fail();
@@ -66,7 +73,9 @@ export function parseLiteralDocument(value: unknown): LiteralDocument {
       if (node.type === "text") {
         if (typeof node.text !== "string" || !node.text.length || /[\r\n]/.test(node.text) ||
           Object.keys(node).some(k => !["type", "text", "marks"].includes(k)) ||
-          (node.marks !== undefined && (!Array.isArray(node.marks) || node.marks.length !== 1 || !sameEditorialJson(node.marks, [{ type: "bold" }])))) return fail();
+          (node.marks !== undefined && (!Array.isArray(node.marks) || !node.marks.length || node.marks.length > 2 ||
+            new Set(node.marks.map(mark => mark?.type)).size !== node.marks.length ||
+            node.marks.some(mark => !record(mark) || Object.keys(mark).length !== 1 || !["bold", "italic"].includes(String(mark.type)))))) return fail();
       } else if (node.type === "hardBreak") {
         if (!record(node.attrs) || !["\n", "\r\n", "\r"].includes(String(node.attrs.ending)) ||
           Object.keys(node).sort().join(",") !== "attrs,type" || Object.keys(node.attrs).join(",") !== "ending") return fail();
@@ -87,9 +96,13 @@ export function convertEditorialGroupV2(sectionId: string, subsectionId: string 
     nodes.push(segment);
   };
   start("start");
-  if (subsectionId === null && sectionBody !== null) segment!.doc.content.push(literalParagraph(sectionBody, sectionId, "body"));
-  if (markerBody) segment!.doc.content.push(literalParagraph(markerBody.value, markerBody.id, "body", markerBody.visibility, markerBody.layout));
-  for (const block of blocks) {
+  const leading = leadingEditorialImages(blocks);
+  const insertOpening = () => {
+    if (subsectionId === null && sectionBody !== null) segment.doc.content.push(literalParagraph(sectionBody, sectionId, "body"));
+    if (markerBody) segment.doc.content.push(literalParagraph(markerBody.value, markerBody.id, "body", markerBody.visibility, markerBody.layout));
+  };
+  for (const [index, block] of blocks.entries()) {
+    if (index === leading) insertOpening();
     if (barriers.has(block.block_type)) {
       nodes.push({ kind: "block", id: block.id }); start(block.id);
     } else {
@@ -100,6 +113,7 @@ export function convertEditorialGroupV2(sectionId: string, subsectionId: string 
       }
     }
   }
+  if (leading === blocks.length) insertOpening();
   return { version: 2, subsection_id: subsectionId, source, nodes };
 }
 

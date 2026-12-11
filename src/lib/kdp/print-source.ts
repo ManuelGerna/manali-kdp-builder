@@ -2,7 +2,7 @@ import type { KdpAsset } from "@/lib/kdp/assets";
 import type { KdpBook, KdpBookSettings, KdpSection } from "@/lib/kdp/books";
 import { editorialImagePageBreak, editorialImageStyle, imageBreakAfter, type ImagePageBreak } from "@/lib/kdp/editorial-images";
 import { EDITORIAL_MAP_KEY, bootstrapEditorialMaps, buildEditorialBlockHierarchy, getEditorialSectionTitle, normalizeEditorialHeading, orderEditorialBlocks } from "@/lib/kdp/editorial-hierarchy";
-import { EDITORIAL_TEXT_V2_KEY, literalParagraph, readEditorialSectionText, splitEditorialParagraphs } from "@/lib/kdp/editorial-text-v2";
+import { EDITORIAL_TEXT_V2_KEY, editorialParagraphFormat, literalParagraph, readEditorialSectionText, splitEditorialParagraphs } from "@/lib/kdp/editorial-text-v2";
 import { leadingEditorialImages } from "@/lib/kdp/editorial-image-placement";
 import type { EditorialTextGroupRead, LiteralInline } from "@/lib/kdp/editorial-text-v2";
 import type { KdpSectionBlock } from "@/lib/kdp/section-blocks";
@@ -23,7 +23,7 @@ export type PrintSnapshot = {
 export type PrintItem =
   | { kind: "heading"; id: string; level: 1 | 2; text: string; toc: boolean }
   | { kind: "label"; content: LiteralInline[]; subtitle?: true }
-  | { kind: "text"; content: LiteralInline[]; style?: "quote" | "editorial" }
+  | { kind: "text"; content: LiteralInline[]; style?: "quote" | "editorial"; marker?: string }
   | { kind: "separator" }
   | { kind: "break"; blank?: boolean; recto?: boolean }
   | { kind: "image"; id: string; assetId: string | null; fraction: number; align: string; fullPage: boolean; pageBreak?: ImagePageBreak; illustratedOpening?: boolean };
@@ -132,12 +132,17 @@ export function buildPrintSource(snapshot: PrintSnapshot) {
         if (!row) throw new Error("Blocco editoriale V2 mancante.");
         appendBlock(row);
       } else {
+        let listNumber = 0;
         for (const p of node.doc.content) {
           const row = p.attrs.sourceId ? source.get(p.attrs.sourceId) : undefined;
           if (p.attrs.visibility === "print" && (!row || row.print_visibility === "print")) {
             const content = p.content ?? [];
-            if (p.attrs.field === "title") {
+            const format = editorialParagraphFormat(p);
+            listNumber = format === "numbered" ? listNumber + 1 : 0;
+            if (format === "heading") {
               if (content.some(run => run.type === "text" && run.text.trim())) output.push({ kind: "label", content });
+            } else if (format === "bullet" || format === "numbered") {
+              output.push({ kind: "text", content, marker: format === "bullet" ? "•" : `${listNumber}.` });
             } else appendParagraph(content, blockStyle(row));
           }
         }

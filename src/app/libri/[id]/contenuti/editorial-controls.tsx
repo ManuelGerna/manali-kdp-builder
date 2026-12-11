@@ -5,14 +5,15 @@ import { changedSubsectionTexts, readSubsectionTextDraft } from "@/lib/kdp/edito
 import { readEditorialTextDraftV2, textDraftV2Dirty } from "@/lib/kdp/editorial-text-v2-draft";
 import { EditorialDisclosure, useEditorialTextDraftCache, useEditorialTextV2DraftCache } from "./editorial-disclosure";
 
-type ImageFeedback = { group: string | null; message: string; state: "pending" | "saved" | "error" };
+type EditorialFeedback = { group: string | null | undefined; message: string; state: "pending" | "saved" | "error" };
 const ImageFeedbackContext = createContext<{
-  feedback?: ImageFeedback; setFeedback: (feedback: ImageFeedback) => void;
+  feedback?: EditorialFeedback; setFeedback: (feedback: EditorialFeedback) => void;
 } | null>(null);
 
 export function useEditorialImageFeedback() {
   return useContext(ImageFeedbackContext)?.setFeedback;
 }
+export const useEditorialOperationFeedback = useEditorialImageFeedback;
 
 export function EditorialMenu({ label, children }: { label: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -45,7 +46,7 @@ export function EditorialSectionGuard({ bookId, sectionId, groups, children }: {
   const v1Cache = useEditorialTextDraftCache();
   const v2Cache = useEditorialTextV2DraftCache();
   const [blocked, setBlocked] = useState<string>();
-  const [feedback, setFeedback] = useState<ImageFeedback>();
+  const [feedback, setFeedback] = useState<EditorialFeedback>();
   const notice = useRef<HTMLParagraphElement>(null);
   function check(event: FormEvent | MouseEvent) {
     if (!(event.target instanceof Element) || !event.target.closest("[data-editorial-operation]")) return;
@@ -74,6 +75,8 @@ export function EditorialSectionGuard({ bookId, sectionId, groups, children }: {
     {blocked && <p className="editorial-save-notice" ref={notice} tabIndex={-1} role="status">
       Salva il testo prima di continuare. <a href={`#${blocked}`} onClick={() => setBlocked(undefined)}>Vai alle modifiche</a>
     </p>}
+    {feedback && feedback.group === undefined && <p className={feedback.state === "saved" ? "editorial-save-ok" : undefined}
+      role={feedback.state === "error" ? "alert" : "status"}>{feedback.message}</p>}
     <ImageFeedbackContext.Provider value={{ feedback, setFeedback }}>{children}</ImageFeedbackContext.Provider>
   </div>;
 }

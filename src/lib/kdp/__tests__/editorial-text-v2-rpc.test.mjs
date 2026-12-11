@@ -5,6 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { ariesFixture, fixtureId, fixtureBookId as book, fixtureUserId as user } from '../__fixtures__/editorial-fixture.ts';
 import { readEditorialSectionText, literalParagraph } from '../editorial-text-v2.ts';
 import { planEditorialImagePlacement } from '../editorial-image-placement.ts';
+import { planEditorialSubsectionMove, readEditorialMap } from '../editorial-hierarchy.ts';
 
 const db = new PGlite();
 const fixture = ariesFixture(), sectionId = fixture.sections[1].id;
@@ -64,6 +65,45 @@ test('V2 migration installs functions only and first save archives sources witho
 test('No-op leaves every setting, row and revision untouched and does not activate V2', async () => {
   const s = await state(), original = group(s);
   assert.equal((await save(s, original, original)).updated, 0); assert.deepEqual(await state(), s);
+});
+
+test('Rich paragraphs and inline marks survive add, reorder and delete of complete subsections', async () => {
+  let s = await state();
+  const original = group(s), proposed = edited(original);
+  const paragraph = proposed.nodes.find(n => n.kind === 'text').doc.content[0];
+  paragraph.attrs.format = 'heading';
+  paragraph.content[0].marks = [{ type: 'bold' }, { type: 'italic' }];
+  const invalid = structuredClone(proposed);
+  invalid.nodes.find(n => n.kind === 'text').doc.content[0].attrs.format = 'invalid';
+  await assert.rejects(save(s, original, invalid), /invalid_document/);
+  await save(s, original, proposed);
+  s = await state();
+  const id = original.subsection_id;
+  const asset = await pendingImage(900101);
+  const illustration = { ...s.blocks[0], id: fixtureId(900102), block_type: 'image', title: null, body: null };
+  await imageChange(s, 'add_image', illustration, { scope: 'group', subsection_id: id, edge: 'before' }, asset);
+  s = await state();
+  const beforeMove = group(s).nodes;
+  const command = change => apply(s, { operation: 'subsection_structure', change });
+  const inserted = await command({ operation: 'add_subsection', title: 'Sottosezione aggiunta' });
+  assert(inserted.block_id);
+  s = await state();
+  const order = planEditorialSubsectionMove(s.blocks, id, 'down', readEditorialMap(s.section.settings, s.blocks));
+  await assert.rejects(apply(s, { operation: 'subsection_structure', change: { operation: 'reorder', order } }, { revision: s.revision - 1 }), /editorial_conflict/);
+  await command({ operation: 'reorder', order });
+  s = await state();
+  const read = readEditorialSectionText(s.section, s.blocks);
+  assert.equal(read.subsections[1].marker.id, id);
+  assert.deepEqual(read.subsections[1].text.group.nodes, beforeMove);
+  assert.equal(read.subsections[1].blocks.find(b => b.id === illustration.id).asset_id, asset);
+  await command({ operation: 'delete_subsection', block_id: inserted.block_id });
+  s = await state();
+  assert.deepEqual(readEditorialSectionText(s.section, s.blocks).subsections[1].text.group.nodes, beforeMove);
+  await command({ operation: 'delete_subsection', block_id: id });
+  s = await state();
+  assert.equal(s.section.settings.editorial_text_v2.groups[id], undefined);
+  assert(!s.blocks.some(b => b.id === id || original.source.blocks.some(row => row.id === b.id)));
+  assert(!s.blocks.some(b => b.id === illustration.id));
 });
 
 test('Introductions include the existing section body once, preserve null/empty and save all segments together', async () => {
