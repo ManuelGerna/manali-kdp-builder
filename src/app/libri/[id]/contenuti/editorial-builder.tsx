@@ -138,10 +138,8 @@ function EditorialSectionNode({ blocks, chapterNumber, index, section, sectionCo
           </EditorialDisclosure>}
 
           <div className="editorial-subsection-list">
-            {v2Mode && section.section_type === "chapter" && <>
-              <EditorialImagesV2 blocks={chapterImages(blocks, null)} images={images} />
-              <AddImageV2 bookId={section.book_id} sectionId={section.id} chapter />
-            </>}
+            {v2Mode && section.section_type === "chapter" &&
+              <EditorialImagesV2 blocks={chapterImages(blocks, null)} images={images} />}
             {hierarchy.subsections.map((subsection, subsectionIndex) => {
               const marker = subsection.marker;
               const subsectionTitle = getEditorialSubsectionTitle(marker.title);
@@ -170,13 +168,13 @@ function EditorialSectionNode({ blocks, chapterNumber, index, section, sectionCo
                     </GroupEditor>
                   </div>
                 </EditorialDisclosure>
-                {v2Mode && section.section_type === "chapter" && <>
-                  <EditorialImagesV2 blocks={chapterImages(blocks, marker.id)} images={images} />
-                  <AddImageV2 bookId={section.book_id} sectionId={section.id} subsectionId={marker.id} chapter />
-                </>}
+                {v2Mode && section.section_type === "chapter" &&
+                  <EditorialImagesV2 blocks={chapterImages(blocks, marker.id)} images={images} />}
               </div>;
             })}
           </div>
+          {v2Mode && section.section_type === "chapter" &&
+            <AddImageV2 bookId={section.book_id} sectionId={section.id} chapterPositions={destinations} />}
           <EditorialDisclosure className="editorial-add-panel">
             <summary className="secondary-button" data-editorial-operation>+ Aggiungi sottosezione</summary>
             <div data-editorial-operation><AddEditorialSubsectionForm bookId={section.book_id} sectionId={section.id} /></div>

@@ -278,7 +278,7 @@ test("per-image overrides paginate real PDF images, subsection text and the inde
   const intro = { ...sample.sections[0], title: "Capitolo illustrato", section_type: "chapter", include_in_toc: true,
     body: "Testo dopo l’apertura.", settings: { print_layout: { pageStart: "recto" } } };
   const part = { ...intro, id: fixtureId(88030), title: "Secondo capitolo", sort_order: intro.sort_order + 1,
-    body: null, settings: { print_layout: { pageStart: "new" } } };
+    body: "Fine del testo precedente.", settings: { print_layout: { pageStart: "new" } } };
   const preceding = Array.from({ length: 20 }, (_, i) => ({
     ...part, id: fixtureId(88100 + i), title: `Pagina di preparazione ${i + 1}`, section_type: "chapter_text",
     sort_order: intro.sort_order - 20 + i, include_in_toc: false, body: "Contenuto di prova.",
@@ -334,6 +334,11 @@ test("per-image overrides paginate real PDF images, subsection text and the inde
         assert.match((await page(opening + Number(next))).text, /Testo dopo l[’']apertura/);
         assert.equal((await page(opening)).text.includes("Testo dopo"), !next);
         const subsection = physical(marker.id);
+        assert.equal(subsection, physical(part.id));
+        const lines = (await (await pdf.getPage(subsection)).getTextContent()).items;
+        const precedingY = lines.find(run => run.str?.startsWith("Fine")).transform[5];
+        const subsectionY = lines.find(run => run.str?.startsWith("Ombra")).transform[5];
+        assert.ok(precedingY - subsectionY >= 38, "subsection has extra space above without introducing a page break");
         assert.match((await page(subsection)).text, /Ombra di prova.*Testo sotto Ombra/);
         assert.equal((await page(subsection)).images, 2);
         assert.match((await page(subsection + 1)).text, /Testo dopo la seconda immagine/);

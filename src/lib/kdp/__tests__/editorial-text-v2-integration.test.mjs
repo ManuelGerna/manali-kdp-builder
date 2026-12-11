@@ -113,7 +113,12 @@ test('Builder mounts continuous Tiptap segments with one save and no legacy edit
     assert.match(editor, /Carica immagine/);
   }
   assert.doesNotMatch(html, /<textarea|Organizza paragrafi|Organizza testo|Modifica testo<|Aggiungi testo|Testo introduttivo<\/summary>/);
-  assert.equal((html.match(/Aggiungi immagine tra sottosezioni/g) ?? []).length, groups);
+  assert.equal((html.match(/\+ Immagine tra sottosezioni/g) ?? []).length, 1);
+  assert.equal((html.match(/Posizione nel capitolo/g) ?? []).length, 1);
+  assert.match(html, /Dopo l’apertura/);
+  for (const marker of section.settings.editorial_builder_v1.subsections) {
+    assert.match(html, new RegExp(`<option value="${marker.heading_block_id}">Dopo`));
+  }
   assert.match(html, /Prima del testo/); assert.match(html, /Dopo il testo/);
 });
 
@@ -126,6 +131,17 @@ test('Image form uses the KDP upload card with optional description, PNG/JPG lim
   assert.match(html, /Dimensione/); assert.match(html, /Allineamento/);
   assert.match(html, /class="button editorial-image-submit"[^>]*>Carica immagine/);
   assert.match(html, /name="edge"/); assert.doesNotMatch(html, /<textarea/);
+});
+
+test("Image pagination is a three-option layout group with the saved choice checked", () => {
+  const load = editorialTestRuntime();
+  const Form = load('src/app/libri/[id]/contenuti/editorial-image-forms.tsx').EditorialImageForm;
+  const block = { ...blocks[0], editor_notes: '{"pageBreakAfter":"same"}' };
+  const html = renderToStaticMarkup(React.createElement(Form, { bookId: section.book_id, sectionId: section.id, block, styleOnly: true }));
+  assert.match(html, /<legend>Interruzione di pagina dopo l’immagine<\/legend>/);
+  assert.equal((html.match(/type="radio"/g) ?? []).length, 3);
+  assert.match(html, /<input(?=[^>]*name="page_break_after")(?=[^>]*checked="")(?=[^>]*value="same")[^>]*>/);
+  assert.doesNotMatch(html, /<select name="page_break_after"/);
 });
 
 test('An image before/after an empty introduction keeps exactly one Tiptap surface on the selected side', () => {

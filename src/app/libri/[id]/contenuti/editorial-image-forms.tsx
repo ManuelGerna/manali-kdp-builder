@@ -9,13 +9,20 @@ import { readImagePlacement } from "@/lib/kdp/editorial-image-placement";
 import { EditorialMenu, useEditorialImageFeedback } from "./editorial-controls";
 
 type ImageBlock = Pick<KdpSectionBlock, "id" | "book_id" | "section_id" | "editor_notes">;
+type ImageDestination = { id: string; title: string };
+const PAGE_BREAK_OPTIONS = [
+  { value: "inherit", label: "Segui impostazione generale" },
+  { value: "next", label: "Nuova pagina" },
+  { value: "same", label: "Stessa pagina" },
+] as const;
 
 function Submit({ children, primary = false, pending = false, destructive = false }: { children: React.ReactNode; primary?: boolean; pending?: boolean; destructive?: boolean }) {
   return <button className={primary ? "button editorial-image-submit" : destructive ? "danger-button" : "ghost-button"} disabled={pending}>{pending ? "Attendi…" : children}</button>;
 }
-function Identity({ bookId, sectionId, blockId, subsectionId }: { bookId: string; sectionId: string; blockId?: string; subsectionId?: string }) {
+function Identity({ bookId, sectionId, blockId, subsectionId }: { bookId: string; sectionId: string; blockId?: string; subsectionId?: string | null }) {
   return <><EditorialRevisionInput /><input type="hidden" name="book_id" value={bookId} /><input type="hidden" name="section_id" value={sectionId} />
-    <input type="hidden" name="block_id" value={blockId ?? ""} /><input type="hidden" name="subsection_id" value={subsectionId ?? ""} /></>;
+    <input type="hidden" name="block_id" value={blockId ?? ""} />
+    {subsectionId !== null && <input type="hidden" name="subsection_id" value={subsectionId ?? ""} />}</>;
 }
 function useImageSubmission() {
   const feedback = useEditorialImageFeedback();
@@ -49,10 +56,12 @@ function useImageSubmission() {
   return { pending, submit };
 }
 
-export function EditorialImageForm({ bookId, sectionId, subsectionId, block, styleOnly = false, v2 = false, chapter = false }: {
-  bookId: string; sectionId: string; subsectionId?: string; block?: ImageBlock; styleOnly?: boolean; v2?: boolean; chapter?: boolean;
+export function EditorialImageForm({ bookId, sectionId, subsectionId, block, styleOnly = false, v2 = false, chapterPositions }: {
+  bookId: string; sectionId: string; subsectionId?: string; block?: ImageBlock; styleOnly?: boolean; v2?: boolean;
+  chapterPositions?: ImageDestination[];
 }) {
   const style = editorialImageStyle(block?.editor_notes ?? null);
+  const pageBreak = editorialImagePageBreak(block?.editor_notes ?? null);
   const placement = readImagePlacement(block?.editor_notes ?? null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -64,8 +73,8 @@ export function EditorialImageForm({ bookId, sectionId, subsectionId, block, sty
     return () => URL.revokeObjectURL(url);
   }, [file]);
   return <form onSubmit={event => submit(event, !styleOnly)} method="post" className="form-grid editorial-image-form" onReset={() => { setFile(null); setError(""); }}>
-    <Identity {...{ bookId, sectionId, subsectionId }} blockId={block?.id} />
-    {v2 && <><input type="hidden" name="image_v2" value="true" /><input type="hidden" name="scope" value={chapter ? "chapter" : placement?.scope ?? "group"} /></>}
+    <Identity bookId={bookId} sectionId={sectionId} subsectionId={chapterPositions ? null : subsectionId} blockId={block?.id} />
+    {v2 && <><input type="hidden" name="image_v2" value="true" /><input type="hidden" name="scope" value={chapterPositions ? "chapter" : placement?.scope ?? "group"} /></>}
     <input type="hidden" name="operation" value={styleOnly ? "style_image" : block ? "replace_image" : "add_image"} />
     {!styleOnly && <><label className="editorial-image-picker">Seleziona immagine<input name="image" type="file" accept="image/png,image/jpeg" required disabled={pending} onChange={event => {
       const input = event.currentTarget;
@@ -79,20 +88,29 @@ export function EditorialImageForm({ bookId, sectionId, subsectionId, block, sty
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={preview} alt="Anteprima prima del caricamento" /><figcaption>{file?.name}</figcaption></figure>}
       <label className="editorial-image-description">Descrizione immagine (facoltativa)<input name="alt_text" maxLength={500} placeholder="Descrivi brevemente l’immagine" /></label></>}
-    {v2 && !block && !chapter && <label>Posizione<select name="edge" defaultValue="after"><option value="before">Prima del testo</option><option value="after">Dopo il testo</option></select></label>}
-    {v2 && (block || chapter) && <input type="hidden" name="edge" value={placement?.edge ?? "after"} />}
+    {chapterPositions && <label className="editorial-image-destination">Posizione nel capitolo
+      <select name="subsection_id" defaultValue="">
+        <option value="">Dopo l’apertura</option>
+        {chapterPositions.map(({ id, title }) => <option key={id} value={id}>Dopo «{title}»</option>)}
+      </select>
+    </label>}
+    {v2 && !block && !chapterPositions && <label>Posizione<select name="edge" defaultValue="after"><option value="before">Prima del testo</option><option value="after">Dopo il testo</option></select></label>}
+    {v2 && (block || chapterPositions) && <input type="hidden" name="edge" value={placement?.edge ?? "after"} />}
     {!block || styleOnly ? <>
       <label>Dimensione<select name="size" defaultValue={style.size}><option value="small">Piccola</option><option value="medium">Media</option><option value="text">Larghezza testo</option></select></label>
       <label>Allineamento<select name="align" defaultValue={style.align}><option value="left">Sinistra</option><option value="center">Centro</option><option value="right">Destra</option></select></label>
     </> : <><input type="hidden" name="size" value={style.size} /><input type="hidden" name="align" value={style.align} /></>}
-    {styleOnly && <label>Interruzione di pagina dopo l’immagine
-      <select name="page_break_after" value={editorialImagePageBreak(block?.editor_notes ?? null)}
-        disabled={pending} onChange={event => event.currentTarget.form?.requestSubmit()}>
-        <option value="inherit">Segui impostazione generale</option>
-        <option value="next">Inizia una nuova pagina</option>
-        <option value="same">Continua sulla stessa pagina</option>
-      </select>
-    </label>}
+    {styleOnly && <fieldset className="editorial-image-pagination" disabled={pending}>
+      <legend>Interruzione di pagina dopo l’immagine</legend>
+      <div>
+        {PAGE_BREAK_OPTIONS.map(({ value, label }) => <label key={value}>
+          <input type="radio" name="page_break_after" value={value}
+            checked={pageBreak === value}
+            onChange={event => event.currentTarget.form?.requestSubmit()} />
+          <span>{label}</span>
+        </label>)}
+      </div>
+    </fieldset>}
     <Submit primary pending={pending}>{styleOnly ? "Salva formato" : block ? "Sostituisci immagine" : "Carica immagine"}</Submit>
   </form>;
 }

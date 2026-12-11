@@ -21,7 +21,7 @@ export type PrintSnapshot = {
 };
 
 export type PrintItem =
-  | { kind: "heading"; id: string; level: 1 | 2; text: string; toc: boolean }
+  | { kind: "heading"; id: string; level: 1 | 2; text: string; toc: boolean; subsection?: true }
   | { kind: "label"; content: LiteralInline[]; subtitle?: true }
   | { kind: "text"; content: LiteralInline[]; style?: "quote" | "editorial"; marker?: string }
   | { kind: "separator" }
@@ -77,9 +77,9 @@ export function buildPrintSource(snapshot: PrintSnapshot) {
   const prose = (value: string | null, style?: "quote" | "editorial") => {
     if (value) for (const part of splitEditorialParagraphs(value)) paragraph(part, false, style);
   };
-  const heading = (id: string, text: string | null, level: 1 | 2, toc: boolean) => {
+  const heading = (id: string, text: string | null, level: 1 | 2, toc: boolean, subsection?: true) => {
     const label = normalizeEditorialHeading(text);
-    if (label) output.push({ kind: "heading", id, level, text: label, toc });
+    if (label) output.push({ kind: "heading", id, level, text: label, toc, ...(subsection ? { subsection } : {}) });
   };
   const label = (value: string | null, subtitle?: true) => {
     const text = normalizeEditorialHeading(value);
@@ -181,7 +181,7 @@ export function buildPrintSource(snapshot: PrintSnapshot) {
       appendGroup(read.opening, section.body, read.opening.group.source.blocks);
       for (const { marker, text, blocks } of read.subsections) {
         if (marker.print_visibility === "print") {
-          heading(marker.id, marker.title ?? (text.format === "v1" ? marker.body : null), 2, section.include_in_toc);
+          heading(marker.id, marker.title ?? (text.format === "v1" ? marker.body : null), 2, section.include_in_toc, true);
         }
         appendGroup(text, marker.print_visibility === "print" && marker.title !== null ? marker.body : null, blocks);
       }
@@ -193,7 +193,7 @@ export function buildPrintSource(snapshot: PrintSnapshot) {
       hierarchy.openingBlocks.slice(leading).forEach(appendBlock);
       for (const { marker, blocks } of hierarchy.subsections) {
         if (marker.print_visibility === "print") {
-          heading(marker.id, marker.title ?? marker.body, 2, section.include_in_toc);
+          heading(marker.id, marker.title ?? marker.body, 2, section.include_in_toc, true);
           if (marker.title !== null) paragraph(marker.body);
         }
         blocks.forEach(appendBlock);

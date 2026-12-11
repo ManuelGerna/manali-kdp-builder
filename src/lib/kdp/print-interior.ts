@@ -125,6 +125,8 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
 
   const bodySize = settings.body_font_size;
   const bodyStep = bodySize * settings.line_height;
+  const subsectionSpaceAbove = 13;
+  const subsectionSpaceBelow = 5;
   const style = { classic: [26, 17, 11], ornamental: [31, 19, 19], essential: [22, 15, 8] }[options.preset];
   const ornament = options.ornaments && options.preset !== "essential";
   const makeText = (content: LiteralInline[], number: number, family: FontFamily, strong: FontFamily, step: number, gap: number, lineWidth = usableWidth): Text =>
@@ -140,7 +142,8 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
     }
     if (item.kind === "heading") {
       const size = style[item.level - 1];
-      prepared.set(item, makeText(printText(item.text), size, heading, heading, size * 1.22, style[2]));
+      prepared.set(item, makeText(printText(item.text), size, heading, heading, size * 1.22,
+        style[2] + (item.subsection ? subsectionSpaceBelow : 0)));
     }
     if (item.kind === "label") {
       prepared.set(item, makeText(item.content, bodySize, bold, bold, bodyStep, bodyStep * .42));
@@ -206,6 +209,7 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
         break;
       }
       total += content.lines.length * content.step + content.gap +
+        (next.kind === "heading" && next.subsection ? subsectionSpaceAbove : 0) +
         (hasOrnament(sequence, index) ? 8 : 0);
     }
     return total;
@@ -252,8 +256,10 @@ export async function generatePrintInterior(snapshot: PrintSnapshot, loadImage: 
           const rule = hasOrnament(sequence, index);
           const heightNeeded = text.lines.length * text.step + text.gap + (rule ? 8 : 0);
           if (heightNeeded > usableHeight) throw new Error("Un titolo supera l’altezza della gabbia.");
-          const space = Math.min(usableHeight, heightNeeded + keepSpace(sequence, index + 1));
+          const before = item.kind === "heading" && item.subsection ? subsectionSpaceAbove : 0;
+          const space = Math.min(usableHeight, before + heightNeeded + keepSpace(sequence, index + 1));
           if (page().commands.length && cursor - bottom + 0.001 < space) addPage();
+          if (page().commands.length) cursor -= before;
           if (item.kind === "heading") destinations.set(item.id, pages.length);
           paragraph(text);
           if (rule) {

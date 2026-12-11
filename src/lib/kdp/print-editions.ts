@@ -8,7 +8,7 @@ import { publicationYear, readEditorialPrint } from "@/lib/kdp/editorial-details
 import type { createClient } from "@/lib/supabase/server";
 import type { Json, Tables } from "@/types/database";
 
-export const PRINT_ENGINE_VERSION = 3;
+export const PRINT_ENGINE_VERSION = 4;
 const BUCKET = "kdp-print-editions";
 const MAX_ZIP = 50 * 1024 * 1024;
 type Client = Awaited<ReturnType<typeof createClient>>;
