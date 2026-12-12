@@ -1751,9 +1751,25 @@ details[open] > .editorial-node-summary::before {
 .editorial-v2-document p + p { margin-top: 1em; }
 .editorial-v2-segment .tiptap:focus-visible { outline: 2px solid #86754d; outline-offset: 5px; }
 .editorial-v2-document:empty { display: none; }
-.editorial-format-tools { display: flex; flex-wrap: wrap; gap: .25rem; margin-bottom: .6rem; }
-.editorial-format-tools .ghost-button { min-height: 44px; min-width: 44px; padding: .3rem .55rem; font-size: .85rem; }
-.editorial-format-tools [aria-pressed="true"] { background: #ede5f4; color: #613d79; }
+.editorial-format-tools {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+  width: fit-content; max-width: 100%; margin-bottom: .7rem; padding: 5px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--surface-tinted);
+}
+.editorial-format-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-width: 44px; min-height: 44px; padding: 4px 8px;
+  border: 1px solid #cdb8d9; border-radius: 6px; background: var(--surface);
+  color: var(--text); font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer;
+}
+.editorial-format-icon { display: grid; place-items: center; flex: none; width: 18px; height: 18px; font-size: 1.05rem; line-height: 1; }
+.editorial-format-button:hover { border-color: var(--brand-strong); }
+.editorial-format-button[aria-pressed="true"] { background: var(--brand-strong); border-color: var(--brand-strong); color: white; }
+.editorial-format-button:focus-visible { outline: 2px solid var(--brand-strong); outline-offset: 2px; }
+.editorial-format-button:disabled { opacity: .55; cursor: default; }
+@media (max-width: 560px) {
+  .editorial-format-button > span:not(.editorial-format-icon) { display: none; }
+}
 .editorial-v2-segment [data-editorial-format="heading"], .editorial-v2-document h4 { font-weight: 700; }
 .editorial-v2-segment .tiptap :is(ul, ol), .editorial-v2-document :is(ul, ol) { margin-block: .65em; padding-inline-start: 1.5em; }
 .editorial-text-editor > form { margin-block: 1rem; }

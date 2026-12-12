@@ -38,21 +38,25 @@ function TextFormatTools({ editor, readOnly }: { editor: Editor | null; readOnly
       return true;
     }).run();
   };
+  const icon = (outline: ReactNode) => <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{outline}</svg>;
   const actions = [
-    { label: "Grassetto", short: "G", pressed: active.bold, run: () => editor.chain().focus().toggleBold().run() },
-    { label: "Corsivo", short: "C", pressed: active.italic, run: () => editor.chain().focus().toggleItalic().run() },
-    { label: "Elenco puntato", short: "•", pressed: active.bullet, run: () => editor.chain().focus().toggleBulletList().run() },
-    { label: "Elenco numerato", short: "1.", pressed: active.numbered, run: () => editor.chain().focus().toggleOrderedList().run() },
-    { label: "Titoletto interno", short: "Titoletto", pressed: active.heading, run: () => paragraph(active.heading ? "body" : "heading") },
-    { label: "Rimuovi formattazione", short: "Rimuovi stile", run: () => {
+    { label: "Grassetto", icon: <strong>G</strong>, pressed: active.bold, run: () => editor.chain().focus().toggleBold().run() },
+    { label: "Corsivo", icon: <em>C</em>, pressed: active.italic, run: () => editor.chain().focus().toggleItalic().run() },
+    { label: "Elenco puntato", icon: icon(<><path d="M9 5h11M9 12h11M9 19h11" /><circle cx="4" cy="5" r=".75" /><circle cx="4" cy="12" r=".75" /><circle cx="4" cy="19" r=".75" /></>), pressed: active.bullet, run: () => editor.chain().focus().toggleBulletList().run() },
+    { label: "Elenco numerato", icon: icon(<path d="M10 6h10M10 12h10M10 18h10M3 5l2-1v6M3 14c0-3 5-2 4 .5-.4 1-3 2-4 4.5h4" />), pressed: active.numbered, run: () => editor.chain().focus().toggleOrderedList().run() },
+    { label: "Titoletto interno", icon: icon(<path d="M5 5v14M15 5v14M5 12h10M18 10h2M18 14h2" />), caption: "Titoletto", pressed: active.heading, run: () => paragraph(active.heading ? "body" : "heading") },
+    { label: "Rimuovi formattazione", icon: icon(<path d="M19 19H9l-5-5a2 2 0 0 1 0-3l7-7a2 2 0 0 1 3 0l6 6a2 2 0 0 1 0 3l-6 6M8 8l9 9" />), caption: "Rimuovi stile", run: () => {
       editor.chain().focus().unsetAllMarks().run();
       paragraph("body");
     } },
   ];
   return <div className="editorial-format-tools" role="group" aria-label="Formattazione del testo">
-    {actions.map(({ label, short, pressed, run }) => <button key={label} type="button" className="ghost-button"
+    {actions.map(({ label, icon, caption, pressed, run }) => <button key={label} type="button" className="editorial-format-button"
       aria-label={label} title={label} aria-pressed={pressed} disabled={readOnly}
-      onMouseDown={event => event.preventDefault()} onClick={run}>{short}</button>)}
+      onMouseDown={event => event.preventDefault()} onClick={run}>
+      <span className="editorial-format-icon" aria-hidden="true">{icon}</span>{caption && <span>{caption}</span>}
+    </button>)}
   </div>;
 }
 
