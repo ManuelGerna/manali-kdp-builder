@@ -8,7 +8,7 @@ import { documentLiteralText, sameEditorialJson, type EditorialTextGroupV2, type
 import { createEditorialTextDraftV2, editorialDraftPlainText, readEditorialTextDraftV2, rebaseEditorialText, sameEditorialText, textDraftV2Dirty, textDraftV2Stale, type EditorialTextDraftV2 } from "@/lib/kdp/editorial-text-v2-draft";
 import { useEditorialTextV2DraftCache } from "./editorial-disclosure";
 import { saveEditorialTextV2Action, type EditorialTextV2SaveState } from "./editorial-actions";
-import { EditorialGroupV2View } from "./editorial-text-v2-render";
+import { EditorialDocumentV2, EditorialGroupV2View } from "./editorial-text-v2-render";
 import { EditorialImageNode } from "./editorial-image-forms";
 import { editorialDraftDate, EditorialDraftDownload, EditorialSaveBar } from "./editorial-controls";
 import { imageMoveUnitsV2, readImagePlacement } from "@/lib/kdp/editorial-image-placement";
@@ -104,6 +104,10 @@ export function TextSegment({ doc, readOnly, onChange, onFocus, showTools = true
 }
 
 const initial: EditorialTextV2SaveState = { status: "idle", message: null };
+function comparison(group: EditorialTextGroupV2) {
+  return group.nodes.map(node => node.kind === "text" && node.doc.content.length > 0
+    ? <EditorialDocumentV2 key={node.id} doc={node.doc} /> : null);
+}
 export function EditorialTextV2Editor({ bookId, sectionId, revision, group, images = {}, recoveries = [], children }: {
   bookId: string; sectionId: string; revision: number; group: EditorialTextGroupV2;
   images?: Record<string, { url?: string; alt?: string }>; children?: ReactNode;
@@ -215,7 +219,7 @@ export function EditorialTextV2Editor({ bookId, sectionId, revision, group, imag
         error={dirty && state.status === "error" ? state.message : null} storageFailed={storageFailed}
         draftText={editorialDraftPlainText(draft.group)} draftDate={draft.editedAt}
         onDiscard={loadSaved}
-        conflict={conflict ? { savedText: editorialDraftPlainText(latestGroup),
+        conflict={conflict ? { draft: comparison(draft.group), saved: comparison(latestGroup),
           confirmReplace: () => confirm("Sostituire il testo salvato con il tuo? La versione precedente resterà recuperabile.") } : undefined} />
     </form>
     {(displaced.length > 0 || recoveries.length > 0) && <details className="editorial-draft-recovery">

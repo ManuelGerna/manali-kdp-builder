@@ -98,7 +98,7 @@ export function EditorialSectionGuard({ bookId, sectionId, groups, children }: {
 export function EditorialSaveBar({ dirty, stale, pending, restored, error, storageFailed, draftText, draftDate, onRefresh, onDiscard, subsectionId, conflict }: {
   dirty: boolean; stale: boolean; pending: boolean; restored: boolean; error?: string | null; storageFailed: boolean;
   draftText: string; draftDate?: string; onRefresh?: () => void; onDiscard?: () => void; subsectionId: string | null;
-  conflict?: { savedText: string; confirmReplace: () => boolean };
+  conflict?: { draft: ReactNode; saved: ReactNode; confirmReplace: () => boolean };
 }) {
   const image = useContext(ImageFeedbackContext)?.feedback;
   const imageStatus = !dirty && !stale && !pending && !error && image?.group === subsectionId ? image : undefined;
@@ -123,8 +123,8 @@ export function EditorialSaveBar({ dirty, stale, pending, restored, error, stora
       </div>
       {conflict && <details>
         <summary>Confronta le versioni</summary>
-        <h4>Il mio testo</h4><pre className="editorial-draft-comparison">{draftText}</pre>
-        <h4>Testo salvato</h4><pre className="editorial-draft-comparison">{conflict.savedText}</pre>
+        <h4>Il mio testo</h4><div className="editorial-draft-comparison">{conflict.draft}</div>
+        <h4>Testo salvato</h4><div className="editorial-draft-comparison">{conflict.saved}</div>
       </details>}
     </details>}
   </div>;
