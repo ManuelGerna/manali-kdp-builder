@@ -56,9 +56,9 @@ function useImageSubmission() {
   return { pending, submit };
 }
 
-export function EditorialImageForm({ bookId, sectionId, subsectionId, block, styleOnly = false, v2 = false, chapterPositions }: {
+export function EditorialImageForm({ bookId, sectionId, subsectionId, block, styleOnly = false, v2 = false, chapterPositions, textPositions }: {
   bookId: string; sectionId: string; subsectionId?: string; block?: ImageBlock; styleOnly?: boolean; v2?: boolean;
-  chapterPositions?: ImageDestination[];
+  chapterPositions?: ImageDestination[]; textPositions?: ImageDestination[];
 }) {
   const style = editorialImageStyle(block?.editor_notes ?? null);
   const pageBreak = editorialImagePageBreak(block?.editor_notes ?? null);
@@ -94,7 +94,10 @@ export function EditorialImageForm({ bookId, sectionId, subsectionId, block, sty
         {chapterPositions.map(({ id, title }) => <option key={id} value={id}>Dopo «{title}»</option>)}
       </select>
     </label>}
-    {v2 && !block && !chapterPositions && <label>Posizione<select name="edge" defaultValue="after"><option value="before">Prima del testo</option><option value="after">Dopo il testo</option></select></label>}
+    {v2 && !block && !chapterPositions && <label>Posizione<select name="edge" defaultValue={textPositions?.at(-1)?.id ?? "after"}>
+      <option value="before">Prima del testo</option><option value="after">Dopo il testo</option>
+      {textPositions?.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
+    </select></label>}
     {v2 && (block || chapterPositions) && <input type="hidden" name="edge" value={placement?.edge ?? "after"} />}
     {!block || styleOnly ? <>
       <label>Dimensione<select name="size" defaultValue={style.size}><option value="small">Piccola</option><option value="medium">Media</option><option value="text">Larghezza testo</option></select></label>
@@ -114,8 +117,10 @@ export function EditorialImageForm({ bookId, sectionId, subsectionId, block, sty
     <Submit primary pending={pending}>{styleOnly ? "Salva formato" : block ? "Sostituisci immagine" : "Carica immagine"}</Submit>
   </form>;
 }
-export function EditorialImageNode({ block, url, alt, canMoveUp, canMoveDown, anchorPrefix = "", v2 = false }: {
+export function EditorialImageNode({ block, url, alt, canMoveUp, canMoveDown, anchorPrefix = "", v2 = false, onAddText, textPositions }: {
   block: ImageBlock; url?: string; alt?: string; canMoveUp: boolean; canMoveDown: boolean; anchorPrefix?: string; v2?: boolean;
+  onAddText?: (edge: "above" | "below") => void;
+  textPositions?: ImageDestination[];
 }) {
   const identity = { bookId: block.book_id, sectionId: block.section_id, blockId: block.id };
   const preservePlacement = v2 || readImagePlacement(block.editor_notes) !== null;
@@ -130,7 +135,13 @@ export function EditorialImageNode({ block, url, alt, canMoveUp, canMoveDown, an
         <button className="ghost-button" name="direction" value="last" disabled={pending || !canMoveDown}>Sposta alla fine</button>
         <button className="ghost-button" name="direction" value="up" disabled={pending || !canMoveUp}>Sposta sopra</button>
         <button className="ghost-button" name="direction" value="down" disabled={pending || !canMoveDown}>Sposta sotto</button>
+        {textPositions?.map(({ id, title }) => <button key={id} className="ghost-button" name="direction" value={`boundary:${id}`}
+          disabled={pending}>Sposta {title.toLowerCase()}</button>)}
       </form>
+      {onAddText && (["above", "below"] as const).map(edge => <button key={edge} type="button" className="ghost-button" onClick={event => {
+        event.currentTarget.closest("details")?.removeAttribute("open");
+        onAddText(edge);
+      }}>{edge === "above" ? "Aggiungi testo sopra" : "Aggiungi testo sotto"}</button>)}
       <details><summary data-editorial-operation>Dimensione e allineamento</summary><EditorialImageForm {...identity} block={block} styleOnly v2={preservePlacement} /></details>
       <details><summary data-editorial-operation>Sostituisci immagine</summary><EditorialImageForm {...identity} block={block} v2={preservePlacement} /></details>
       <form onSubmit={submitCommand} method="post"><Identity {...identity} />{v2 && <input type="hidden" name="image_v2" value="true" />}<input type="hidden" name="operation" value="delete_image" /><Submit destructive pending={pending}>Elimina immagine</Submit></form>

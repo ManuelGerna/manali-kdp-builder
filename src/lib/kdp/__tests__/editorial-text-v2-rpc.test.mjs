@@ -6,6 +6,7 @@ import { ariesFixture, fixtureId, fixtureBookId as book, fixtureUserId as user }
 import { readEditorialSectionText, literalParagraph } from '../editorial-text-v2.ts';
 import { planEditorialImagePlacement } from '../editorial-image-placement.ts';
 import { planEditorialSubsectionMove, readEditorialMap } from '../editorial-hierarchy.ts';
+import { isTextBoundary, planTextBoundary } from '../editorial-text-boundary.ts';
 
 const db = new PGlite();
 const fixture = ariesFixture(), sectionId = fixture.sections[1].id;
@@ -83,6 +84,36 @@ test('A confirmed replacement archives the exact rich document only if its revis
   assert.deepEqual(group(current), replacement);
   assert.deepEqual(current.section.settings.editorial_text_recovery.map(item => item.group), [prior]);
   assert.deepEqual(current.blocks, initial.blocks);
+});
+
+test('A text boundary saves rich paragraphs and recomposes them atomically without changing older rows', async () => {
+  const initial = await state();
+  const before = group(initial);
+  const proposal = structuredClone(before);
+  const segment = proposal.nodes.find(node => node.kind === 'text');
+  segment.doc.content = [literalParagraph('Prima'), literalParagraph('Dopo\nriga')];
+  segment.doc.content[0].attrs.format = 'heading';
+  segment.doc.content[0].content[0].marks = [{ type: 'bold' }, { type: 'italic' }];
+  segment.doc.content[1].attrs.format = 'bullet';
+  const id = fixtureId(500100);
+  const divide = { kind: 'split', id, segment: segment.id, index: 1, inline: false };
+  const command = (expected, saved, edit) => ({ operation: 'save_text_boundary_v2', subsection_id: expected.subsection_id,
+    expected_group: expected, group: saved, boundary: { ...edit, ...planTextBoundary(sectionId, saved, edit) } });
+  const rejected = command(before, proposal, divide);
+  rejected.boundary.nodes[0].doc.content.length = 0;
+  await assert.rejects(apply(initial, rejected), /editorial_v2_image_text_changed/);
+  assert.deepEqual(await state(), initial);
+  await apply(initial, command(before, proposal, divide));
+  const divided = await state();
+  const separated = group(divided);
+  assert.equal(divided.revision, initial.revision + 1);
+  assert.ok(divided.blocks.some(block => block.id === id && isTextBoundary(block)));
+  assert.deepEqual(separated.nodes.filter(node => node.kind === 'text').flatMap(node => node.doc.content), segment.doc.content);
+  await apply(divided, command(separated, separated, { kind: 'join', id }));
+  const joined = await state();
+  assert.equal(joined.revision, divided.revision + 1);
+  assert.deepEqual(joined.blocks.map(row => row.id), initial.blocks.map(row => row.id));
+  assert.deepEqual(group(joined).nodes, proposal.nodes);
 });
 
 test('Rich paragraphs and inline marks survive add, reorder and delete of complete subsections', async () => {

@@ -4,16 +4,18 @@ import { useActionState, useEffect, useRef, useState, type ReactNode } from "rea
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { joinBackward, joinForward } from "@tiptap/pm/commands";
 import { editorialTextV2Extensions, fromWritingDocument, toWritingDocument } from "@/lib/kdp/editorial-text-v2-schema";
-import { documentLiteralText, sameEditorialJson, type EditorialTextGroupV2, type LiteralDocument } from "@/lib/kdp/editorial-text-v2";
+import { documentLiteralText, sameEditorialJson, type EditorialTextGroupV2, type EditorialTextSegmentV2, type LiteralDocument } from "@/lib/kdp/editorial-text-v2";
+import { isTextBoundary, joinTextDocuments } from "@/lib/kdp/editorial-text-boundary";
 import { createEditorialTextDraftV2, editorialDraftPlainText, readEditorialTextDraftV2, rebaseEditorialText, sameEditorialText, textDraftV2Dirty, textDraftV2Stale, type EditorialTextDraftV2 } from "@/lib/kdp/editorial-text-v2-draft";
 import { useEditorialTextV2DraftCache } from "./editorial-disclosure";
 import { saveEditorialTextV2Action, type EditorialTextV2SaveState } from "./editorial-actions";
 import { EditorialDocumentV2, EditorialGroupV2View } from "./editorial-text-v2-render";
 import { EditorialImageNode } from "./editorial-image-forms";
+import { AddImageV2 } from "./editorial-images-v2";
 import { editorialDraftDate, EditorialDraftDownload, EditorialSaveBar } from "./editorial-controls";
 import { imageMoveUnitsV2, readImagePlacement } from "@/lib/kdp/editorial-image-placement";
 
-function TextFormatTools({ editor, readOnly }: { editor: Editor | null; readOnly: boolean }) {
+function TextFormatTools({ editor, readOnly, onSplit }: { editor: Editor | null; readOnly: boolean; onSplit?: (editor: Editor) => void }) {
   const active = useEditorState({ editor, selector: ({ editor }) => ({
     bold: editor?.isActive("bold"),
     italic: editor?.isActive("italic"),
@@ -56,11 +58,16 @@ function TextFormatTools({ editor, readOnly }: { editor: Editor | null; readOnly
       onMouseDown={event => event.preventDefault()} onClick={run}>
       <span className="editorial-format-icon" aria-hidden="true">{icon}</span>{caption && <span>{caption}</span>}
     </button>)}
+    {onSplit && <button type="button" className="editorial-format-button" aria-label="Dividi testo qui" title="Dividi testo qui"
+      disabled={readOnly} onMouseDown={event => event.preventDefault()} onClick={() => onSplit(editor)}>
+      <span className="editorial-format-icon" aria-hidden="true">{icon(<path d="M5 6h14M5 10h10M4 13h3m2 0h3m2 0h3m2 0h1M5 17h14M5 21h10" />)}</span><span>Dividi</span>
+    </button>}
   </div>;
 }
 
-export function TextSegment({ doc, readOnly, onChange, onFocus, showTools = true, allowBold = true }: {
+export function TextSegment({ doc, readOnly, onChange, onFocus, onSplit, focus, showTools = true, allowBold = true }: {
   doc: LiteralDocument; readOnly: boolean; onChange: (doc: LiteralDocument) => void; onFocus?: (editor: Editor) => void;
+  onSplit?: (editor: Editor) => void; focus?: "start" | "end";
   allowBold?: boolean;
   showTools?: boolean;
 }) {
@@ -97,20 +104,43 @@ export function TextSegment({ doc, readOnly, onChange, onFocus, showTools = true
       editor.commands.setContent(toWritingDocument(doc), { emitUpdate: false, parseOptions: { preserveWhitespace: "full" } });
     }
   }, [editor, doc, allowBold]);
+  useEffect(() => {
+    if (editor && focus && !readOnly) editor.commands.focus(focus, { scrollIntoView: false });
+  }, [editor, focus, readOnly]);
   return <div className="editorial-v2-segment">
-    {allowBold && showTools && <TextFormatTools editor={editor} readOnly={readOnly} />}
+    {allowBold && showTools && <TextFormatTools editor={editor} readOnly={readOnly} onSplit={onSplit} />}
     <EditorContent editor={editor} />
   </div>;
 }
 
 const initial: EditorialTextV2SaveState = { status: "idle", message: null };
+function splitAtCursor(editor: Editor) {
+  const { $head } = editor.state.selection;
+  if ($head.parent.type.name !== "paragraph") return;
+  const doc = fromWritingDocument(editor.getJSON());
+  let index = 0;
+  editor.state.doc.nodesBetween(0, $head.before(), node => { if (node.type.name === "paragraph") index++; });
+  const paragraph = doc.content[index];
+  if (!paragraph) return;
+  const offset = $head.parentOffset, length = $head.parent.content.size;
+  if (offset > 0 && offset < length) {
+    const side = (from: number, to: number) => fromWritingDocument({
+      type: "doc", content: [$head.parent.cut(from, to).toJSON()],
+    }).content[0].content;
+    doc.content.splice(index, 1, { ...paragraph, content: side(0, offset) }, { ...paragraph, content: side(offset, length) });
+    return { doc, index: index + 1, inline: true };
+  }
+  const boundary = index + (offset > 0 ? 1 : 0);
+  if (boundary > 0 && boundary < doc.content.length) return { doc, index: boundary, inline: false };
+}
 function comparison(group: EditorialTextGroupV2) {
   return group.nodes.map(node => node.kind === "text" && node.doc.content.length > 0
     ? <EditorialDocumentV2 key={node.id} doc={node.doc} /> : null);
 }
-export function EditorialTextV2Editor({ bookId, sectionId, revision, group, images = {}, recoveries = [], children }: {
+export function EditorialTextV2Editor({ bookId, sectionId, revision, group, images = {}, recoveries = [], children, allowImageInsertion = false }: {
   bookId: string; sectionId: string; revision: number; group: EditorialTextGroupV2;
   images?: Record<string, { url?: string; alt?: string }>; children?: ReactNode;
+  allowImageInsertion?: boolean;
   recoveries?: { id: string; saved_at: string; group: EditorialTextGroupV2 }[];
 }) {
   const cache = useEditorialTextV2DraftCache();
@@ -119,6 +149,8 @@ export function EditorialTextV2Editor({ bookId, sectionId, revision, group, imag
   const [restored, setRestored] = useState(false);
   const [storageFailed, setStorageFailed] = useState(false);
   const [activeSegment, setActiveSegment] = useState<string>();
+  const [focus, setFocus] = useState<{ id: string; edge: "start" | "end" }>();
+  const [notice, setNotice] = useState("");
   const [displaced, setDisplaced] = useState<EditorialTextDraftV2[]>([]);
   const [state, action, pending] = useActionState(saveEditorialTextV2Action, initial);
   const latestGroup = state.status === "conflict" && state.current && state.revision! >= revision ? state.current : group;
@@ -127,6 +159,7 @@ export function EditorialTextV2Editor({ bookId, sectionId, revision, group, imag
   const conflict = dirty && latestRevision >= draft.revision && !sameEditorialText(draft.base, latestGroup);
   const textNodes = draft.group.nodes.filter(n => n.kind === "text");
   const moveUnits = imageMoveUnitsV2(draft.group);
+  const textPositions = group.source.blocks.filter(isTextBoundary).map((block, index) => ({ id: block.id, title: `Al punto di divisione ${index + 1}` }));
   const hasText = textNodes.some(n => n.source_ids.length || n.doc.content.length);
   const firstAfterImage = draft.group.nodes.findIndex(n => n.kind === "block" &&
     readImagePlacement(draft.group.source.blocks.find(b => b.id === n.id)?.editor_notes ?? null)?.edge === "after");
@@ -166,8 +199,11 @@ export function EditorialTextV2Editor({ bookId, sectionId, revision, group, imag
     if (!restored) return;
     setDraft(current => {
       if (latestRevision < current.revision || !textDraftV2Stale(current, latestGroup, latestRevision)) return current;
-      if (!textDraftV2Dirty(current) || sameEditorialText(current.group, latestGroup)) return createEditorialTextDraftV2(latestGroup, latestRevision);
+      if (!textDraftV2Dirty(current) || (!current.boundary && sameEditorialText(current.group, latestGroup))) return createEditorialTextDraftV2(latestGroup, latestRevision);
       const rebased = rebaseEditorialText(current.base, current.group, latestGroup);
+      const segment = current.boundary?.kind === "split" ? current.boundary.segment : undefined;
+      if (segment && rebased && !sameEditorialJson(rebased.nodes.find(node => node.id === segment),
+        current.group.nodes.find(node => node.id === segment))) return current;
       return rebased ? { ...current, base: latestGroup, group: rebased, revision: latestRevision } : current;
     });
   }, [restored, latestGroup, latestRevision]);
@@ -187,24 +223,78 @@ export function EditorialTextV2Editor({ bookId, sectionId, revision, group, imag
     const rebased = rebaseEditorialText(text, text, draft.base, true);
     if (rebased) setDraft({ ...draft, group: rebased, recovery: true, editedAt: new Date().toISOString() });
   }
+  function renderText(node: EditorialTextSegmentV2) {
+    const split = draft.boundary?.kind === "split" && draft.boundary.segment === node.id ? draft.boundary : undefined;
+    function update(doc: LiteralDocument, side?: "left" | "right") {
+      setDraft(current => {
+        const segment = current.group.nodes.find(item => item.id === node.id);
+        if (segment?.kind !== "text") return current;
+        const boundary = current.boundary;
+        const index = boundary?.kind === "split" ? boundary.index : 0;
+        const content = side === "left" ? [...doc.content, ...segment.doc.content.slice(index)] :
+          side === "right" ? [...segment.doc.content.slice(0, index), ...doc.content] : doc.content;
+        return { ...current, editedAt: new Date().toISOString(),
+          boundary: side === "left" && boundary?.kind === "split" ? { ...boundary, index: doc.content.length } : boundary,
+          group: { ...current.group, nodes: current.group.nodes.map(item => item.id === node.id ? { ...segment, doc: { type: "doc", content } } : item) } };
+      });
+    }
+    const surface = (id: string, doc: LiteralDocument, side?: "left" | "right") => <TextSegment key={id} doc={doc}
+      readOnly={pending || !restored} showTools={activeSegment === id} focus={focus?.id === id ? focus.edge : undefined}
+      onFocus={() => { setActiveSegment(id); setFocus(undefined); }} onChange={value => update(value, side)}
+      onSplit={!draft.boundary ? editor => {
+        const division = splitAtCursor(editor);
+        if (!division) { setNotice("Posiziona il cursore tra due paragrafi o all’interno del testo."); return; }
+        setNotice("Salva modifiche per usare il punto di divisione con un’immagine.");
+        setDraft(current => ({ ...current, editedAt: new Date().toISOString(),
+          boundary: { kind: "split", id: crypto.randomUUID(), segment: node.id, index: division.index, inline: division.inline },
+          group: { ...current.group, nodes: current.group.nodes.map(item => item.id === node.id ? { ...node, doc: division.doc } : item) } }));
+      } : undefined} />;
+    return split ? <div key={node.id}>
+      {surface(node.id, { type: "doc", content: node.doc.content.slice(0, split.index) }, "left")}
+      <div className="editorial-text-boundary"><span>Divisione da salvare</span> <button type="button" className="ghost-button" onClick={() => {
+        const doc = joinTextDocuments({ type: "doc", content: node.doc.content.slice(0, split.index) },
+          { type: "doc", content: node.doc.content.slice(split.index) }, split.inline);
+        update(doc);
+        setDraft(current => ({ ...current, boundary: undefined })); setNotice("");
+      }}>Annulla divisione</button></div>
+      {surface(`${node.id}-continuazione`, { type: "doc", content: node.doc.content.slice(split.index) }, "right")}
+    </div> : surface(node.id, node.doc);
+  }
 
   return <section id={group.subsection_id === null ? `editor-${sectionId}` : undefined}
     className="editorial-text-editor editorial-text-v2-editor scroll-target" aria-label="Editor del testo">
     <div className="editorial-writing-surface">
-      {draft.group.nodes.map(node => node.kind === "text" ? (!node.source_ids.length && !node.doc.content.length && (hasText || node.id !== emptyTextId) ? null : <TextSegment key={node.id} doc={node.doc} readOnly={pending || !restored}
-        showTools={activeSegment === node.id} onFocus={() => setActiveSegment(node.id)}
-        onChange={doc => setDraft(current => ({ ...current, editedAt: new Date().toISOString(), group: { ...current.group, nodes: current.group.nodes.map(n => n.id === node.id && n.kind === "text" ? { ...n, doc } : n) } }))} />) :
+      {draft.group.nodes.map((node, index) => node.kind === "text" ?
+        (!node.source_ids.length && !node.doc.content.length && (hasText || node.id !== emptyTextId) && activeSegment !== node.id && focus?.id !== node.id ? null : renderText(node)) :
         (() => {
           const block = draft.group.source.blocks.find(b => b.id === node.id)!;
+          if (isTextBoundary(block)) return <div key={node.id} className="editorial-text-boundary">
+            <span>{draft.boundary?.kind === "join" && draft.boundary.id === node.id ? "Unione da salvare" : "Divisione del testo"}</span>
+            <button type="button" className="ghost-button" disabled={pending || (!!draft.boundary && draft.boundary.id !== node.id)}
+              onClick={() => setDraft(current => ({ ...current, boundary: current.boundary ? undefined : { kind: "join", id: node.id } }))}>
+              {draft.boundary?.id === node.id ? "Annulla unione" : "Unisci testo"}
+            </button>
+          </div>;
           if (block.block_type !== "image") return <EditorialGroupV2View key={node.id} group={{ ...draft.group, nodes: [node] }} images={images} />;
           if (readImagePlacement(block.editor_notes)?.scope === "chapter") return null;
           const position = moveUnits.findIndex(unit => unit.id === block.id);
           return <div key={node.id}>
             <EditorialImageNode block={block} {...images[block.asset_id ?? ""]} canMoveUp={position > 0}
-              canMoveDown={position >= 0 && position < moveUnits.length - 1} v2 />
+              canMoveDown={position >= 0 && position < moveUnits.length - 1} v2
+              textPositions={textPositions.filter(destination => moveUnits[position + 1]?.id !== destination.id)}
+              onAddText={edge => {
+                const step = edge === "above" ? -1 : 1;
+                const adjacent = draft.group.nodes[index + step];
+                const separator = draft.group.nodes[index + step * 2];
+                const other = draft.group.nodes[index + step * 3];
+                const reusable = adjacent?.kind === "text" && !adjacent.doc.content.length && separator?.kind === "block" &&
+                  isTextBoundary(draft.group.source.blocks.find(row => row.id === separator.id)) && other?.kind === "text" && other.doc.content.length;
+                if (adjacent?.kind === "text") setFocus({ id: reusable ? other.id : adjacent.id, edge: edge === "above" ? "end" : "start" });
+              }} />
           </div>;
         })())}
     </div>
+    {notice && draft.boundary && <p role="status">{notice}</p>}
     <form action={action} onSubmit={e => {
       const replacing = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.name === "replace";
       if (!dirty || conflict !== replacing || !restored) e.preventDefault();
@@ -213,6 +303,7 @@ export function EditorialTextV2Editor({ bookId, sectionId, revision, group, imag
       <input type="hidden" name="book_id" value={bookId} /><input type="hidden" name="section_id" value={sectionId} />
       <input type="hidden" name="subsection_id" value={group.subsection_id ?? ""} /><input type="hidden" name="revision" value={draft.revision} />
       <input type="hidden" name="expected_group" value={JSON.stringify(draft.base)} /><input type="hidden" name="group" value={JSON.stringify(draft.group)} />
+      {draft.boundary && <input type="hidden" name="text_boundary" value={JSON.stringify(draft.boundary)} />}
       {(conflict || draft.recovery) && <input type="hidden" name="confirmed_group" value={JSON.stringify(conflict ? latestGroup : draft.base)} />}
       {draft.recovery && !conflict && <input type="hidden" name="restore_recovery" value="yes" />}
       <EditorialSaveBar dirty={dirty} stale={conflict} pending={pending} restored={restored} subsectionId={group.subsection_id}
@@ -232,6 +323,10 @@ export function EditorialTextV2Editor({ bookId, sectionId, revision, group, imag
           <button type="button" className="ghost-button" disabled={dirty || pending} onClick={() => recover(entry.text)}>Riprendi come bozza</button>
         </div>)}
     </details>}
-    <div className="editorial-text-operations" data-editorial-operation>{children}</div>
+    <div className="editorial-text-operations" data-editorial-operation>
+      {allowImageInsertion && <AddImageV2 bookId={bookId} sectionId={sectionId} subsectionId={group.subsection_id ?? undefined}
+        textPositions={textPositions} />}
+      {children}
+    </div>
   </section>;
 }

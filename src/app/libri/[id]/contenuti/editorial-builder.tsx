@@ -60,9 +60,8 @@ function GroupEditor({ section, blocks, revision, text, images, destinations, ch
   if ((localV2 && !recoverLegacy) || (text.format === "v2" && (localV2 || isEditorialTextV2Canary(section.book_id, section.id, text.group.subsection_id)))) {
     const records = (section.settings as { editorial_text_recovery?: Parameters<typeof EditorialTextV2Editor>[0]["recoveries"] } | null)?.editorial_text_recovery;
     const recoveries = Array.isArray(records) ? records.filter(record => record?.group?.subsection_id === text.group.subsection_id) : [];
-    return <EditorialTextV2Editor bookId={section.book_id} sectionId={section.id} revision={revision} group={text.group} images={images} recoveries={recoveries}>
-      <AddImageV2 bookId={section.book_id} sectionId={section.id} subsectionId={text.group.subsection_id ?? undefined} />
-    </EditorialTextV2Editor>;
+    return <EditorialTextV2Editor bookId={section.book_id} sectionId={section.id} revision={revision} group={text.group} images={images}
+      recoveries={recoveries} allowImageInsertion />;
   }
   if (text.format === "v2") return <EditorialGroupV2View group={{ ...text.group, nodes: text.group.nodes.filter(node => node.kind === "text" ||
     readImagePlacement(text.group.source.blocks.find(b => b.id === node.id)?.editor_notes ?? null)?.scope !== "chapter") }} images={images} />;

@@ -1,4 +1,5 @@
 import { convertEditorialGroupV2, editorialParagraphFormat, paragraphLiteralText, parseEditorialGroupV2, sameEditorialJson, type EditorialTextGroupV2 } from "./editorial-text-v2.ts";
+import { readTextBoundary, type EditorialTextBoundary } from "./editorial-text-boundary.ts";
 
 const segments = (group: EditorialTextGroupV2) => group.nodes.filter(node => node.kind === "text");
 const paragraphs = (group: EditorialTextGroupV2) => segments(group).flatMap(node => node.doc.content);
@@ -80,11 +81,11 @@ export function editorialDraftPlainText(group: EditorialTextGroupV2) {
   }).filter(Boolean).join("\n\n");
 }
 
-export type EditorialTextDraftV2 = { version: 2; revision: number; base: EditorialTextGroupV2; group: EditorialTextGroupV2; editedAt?: string; recovery?: true };
+export type EditorialTextDraftV2 = { version: 2; revision: number; base: EditorialTextGroupV2; group: EditorialTextGroupV2; editedAt?: string; recovery?: true; boundary?: EditorialTextBoundary };
 export function createEditorialTextDraftV2(group: EditorialTextGroupV2, revision: number): EditorialTextDraftV2 {
   return { version: 2, revision, base: structuredClone(group), group: structuredClone(group) };
 }
-export function textDraftV2Dirty(draft: EditorialTextDraftV2) { return !sameEditorialJson(draft.base, draft.group); }
+export function textDraftV2Dirty(draft: EditorialTextDraftV2) { return !!draft.boundary || !sameEditorialJson(draft.base, draft.group); }
 export function textDraftV2Stale(draft: EditorialTextDraftV2, group: EditorialTextGroupV2, revision: number) {
   return draft.revision !== revision || !sameEditorialJson(draft.base, group);
 }
@@ -94,7 +95,9 @@ export function readEditorialTextDraftV2(json: string | null): EditorialTextDraf
     if (!value || value.version !== 2 || !Number.isSafeInteger(value.revision) || value.revision < 0) return null;
     const source = value.base.source;
     const original = convertEditorialGroupV2(source.section_body?.id ?? "", value.base.subsection_id, source.blocks, source.section_body?.value ?? null, source.marker_body);
+    const boundary = readTextBoundary(value.boundary);
     return { version: 2, revision: value.revision, base: parseEditorialGroupV2(value.base, original), group: parseEditorialGroupV2(value.group, original),
+      ...(boundary ? { boundary } : {}),
       ...(typeof value.editedAt === "string" && Number.isFinite(Date.parse(value.editedAt)) ? { editedAt: value.editedAt } : {}),
       ...(value.recovery === true ? { recovery: true as const } : {}) };
   } catch { return null; }

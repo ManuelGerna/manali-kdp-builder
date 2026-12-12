@@ -3,6 +3,7 @@ import type { KdpSection } from "./sections.ts";
 import { buildEditorialBlockHierarchy, orderEditorialBlocks, readEditorialMap } from "./editorial-hierarchy.ts";
 import { convertEditorialGroupV2, readEditorialSectionText, type EditorialTextGroupV2 } from "./editorial-text-v2.ts";
 import { leadingEditorialImages, readImagePlacement, type ImagePlacement } from "./editorial-images.ts";
+import { isTextBoundary } from "./editorial-text-boundary.ts";
 export { leadingEditorialImages, readImagePlacement, type ImagePlacement } from "./editorial-images.ts";
 
 export type ImageMoveDirection = "up" | "down" | "first" | "last";
@@ -20,7 +21,7 @@ export function imageMoveUnitsV2(group: EditorialTextGroupV2): MoveUnit[] {
   });
 }
 
-export function planEditorialImageMove(section: KdpSection, blocks: KdpSectionBlock[], image: KdpSectionBlock, direction: ImageMoveDirection) {
+export function planEditorialImageMove(section: KdpSection, blocks: KdpSectionBlock[], image: KdpSectionBlock, direction: ImageMoveDirection | { beforeBoundary: string }) {
   const read = readEditorialSectionText(section, blocks);
   const owner = [read.opening, ...read.subsections.map(item => item.text)]
     .find(item => item.group.source.blocks.some(block => block.id === image.id));
@@ -37,7 +38,15 @@ export function planEditorialImageMove(section: KdpSection, blocks: KdpSectionBl
   }
   const index = units.findIndex(unit => unit.id === image.id);
   if (index < 0) throw new Error("Immagine non disponibile.");
-  const target = direction === "first" ? 0 : direction === "last" ? units.length - 1 : index + (direction === "up" ? -1 : 1);
+  let target: number;
+  if (typeof direction === "object") {
+    const marker = container.find(row => row.id === direction.beforeBoundary && isTextBoundary(row));
+    const markerIndex = units.findIndex(unit => unit.id === marker?.id);
+    if (scope !== "group" || markerIndex < 0) throw new Error("Il punto di inserimento non appartiene a questo testo.");
+    target = markerIndex - Number(index < markerIndex);
+  } else {
+    target = direction === "first" ? 0 : direction === "last" ? units.length - 1 : index + (direction === "up" ? -1 : 1);
+  }
   if (target === index || !units[target]) return null;
   units.splice(target, 0, ...units.splice(index, 1));
   const after = units.slice(target + 1);

@@ -17,6 +17,7 @@ import { cleanupEditorialImages } from "@/lib/kdp/editorial-image-storage";
 import { parseTextChanges, type TextChange } from "@/lib/kdp/editorial-text-editor";
 import { parseEditorialGroupV2, readEditorialSectionText, sameEditorialJson, type EditorialTextGroupV2 } from "@/lib/kdp/editorial-text-v2";
 import { rebaseEditorialText, sameEditorialText } from "@/lib/kdp/editorial-text-v2-draft";
+import { isTextBoundary, joinBoundaryDocuments, planTextBoundary, readTextBoundary } from "@/lib/kdp/editorial-text-boundary";
 import { editorialRichTextEnabled, editorialTextV2LocalEnabled, isEditorialTextV2Canary } from "@/lib/kdp/editorial-text-v2-gate";
 import { planEditorialImageMove, planEditorialImagePlacement, readImagePlacement, type ImagePlacement } from "@/lib/kdp/editorial-image-placement";
 import type { KdpSectionBlock } from "@/lib/kdp/section-blocks";
@@ -64,7 +65,10 @@ export async function saveEditorialTextV2Action(_state: EditorialTextV2SaveState
     }
     const expected = JSON.parse(field(form, "expected_group")) as EditorialTextGroupV2;
     const group = parseEditorialGroupV2(JSON.parse(field(form, "group")), expected);
-    if (sameEditorialJson(expected, group)) return { status: "unchanged", message: "Nessuna modifica da salvare." };
+    const rawBoundary = optional(form, "text_boundary");
+    const boundary = rawBoundary ? readTextBoundary(JSON.parse(rawBoundary)) : undefined;
+    if (rawBoundary && !boundary) throw new Error("Divisione del testo non valida.");
+    if (!boundary && sameEditorialJson(expected, group)) return { status: "unchanged", message: "Nessuna modifica da salvare." };
     const id = optional(form, "subsection_id");
     const confirmed = field(form, "replace") === "yes" || field(form, "restore_recovery") === "yes"
       ? optional(form, "confirmed_group") : null;
@@ -76,24 +80,38 @@ export async function saveEditorialTextV2Action(_state: EditorialTextV2SaveState
       if (!current || group.subsection_id !== id) throw new Error("Questa parte non è più disponibile.");
       if (!enabled && current.format !== "v2") throw new Error("Questo editor non è attivato per questa parte.");
       const conflict = { status: "conflict" as const, message: null, current: current.group, revision: c.map.revision };
-      if (sameEditorialText(group, current.group)) return {
+      if (!boundary && sameEditorialText(group, current.group)) return {
         status: "saved", message: null, revision: c.map.revision, expected, submitted: group, saved: current.group,
       };
       if (reviewed && !sameEditorialText(reviewed, current.group)) return conflict;
       const proposed = rebaseEditorialText(expected, group, current.group, !!reviewed);
       if (!proposed) return conflict;
-      if (sameEditorialJson(proposed, current.group)) return {
+      if (!boundary && sameEditorialJson(proposed, current.group)) return {
         status: "saved", message: null, revision: c.map.revision, expected, submitted: group, saved: current.group,
       };
+      if (boundary?.kind === "split" && !sameEditorialJson(proposed.nodes.find(node => node.id === boundary.segment),
+        group.nodes.find(node => node.id === boundary.segment))) throw new Error("La posizione delle immagini è cambiata. Annulla la divisione e scegli di nuovo il punto.");
+      if (boundary?.kind === "join") {
+        const index = proposed.nodes.findIndex(node => node.id === boundary.id);
+        const row = proposed.source.blocks.find(block => block.id === boundary.id);
+        const left = proposed.nodes[index - 1], right = proposed.nodes[index + 1];
+        if (!row || !isTextBoundary(row) || left?.kind !== "text" || right?.kind !== "text") throw new Error("La divisione non è più disponibile.");
+        left.doc = joinBoundaryDocuments(left.doc, right.doc, row);
+        right.doc = { type: "doc", content: [] };
+      }
+      const layout = boundary && planTextBoundary(c.sectionId, proposed, boundary);
       const result = await applyEditorialChange(c.client, { bookId: c.bookId, sectionId: c.sectionId, revision: c.map.revision,
-        order: c.blocks.map(b => b.id), change: { operation: reviewed ? "save_text_v2_recover" : "save_text_v2", subsection_id: id,
-          expected_group: current.group as unknown as Json, group: proposed as unknown as Json } });
+        order: c.blocks.map(b => b.id), change: { operation: layout ? "save_text_boundary_v2" : reviewed ? "save_text_v2_recover" : "save_text_v2", subsection_id: id,
+          expected_group: current.group as unknown as Json, group: proposed as unknown as Json,
+          ...(layout ? { boundary: { ...boundary, ...layout } as unknown as Json, archive: !!reviewed } : {}) } });
       if (result.error?.code === "40001") continue;
       if (result.error) throw new Error("Salvataggio non confermato. Riprova.");
       const receipt = result.data as { revision?: number; updated?: number; group?: unknown } | null;
-      if (receipt?.revision !== c.map.revision + 1 || receipt.updated !== 1 || !sameEditorialJson(receipt.group, proposed)) throw new Error("Salvataggio non confermato.");
+      const saved = layout && receipt?.group ? receipt.group as EditorialTextGroupV2 : proposed;
+      if (receipt?.revision !== c.map.revision + 1 || receipt.updated !== 1 ||
+        (layout ? !sameEditorialJson(saved.nodes, layout.nodes) : !sameEditorialJson(receipt.group, proposed))) throw new Error("Salvataggio non confermato.");
       refresh(c.bookId);
-      return { status: "saved", message: "Testo salvato.", revision: receipt.revision, expected, submitted: group, saved: proposed };
+      return { status: "saved", message: "Testo salvato.", revision: receipt.revision, expected, submitted: group, saved };
     }
     throw new Error("Il libro è in aggiornamento. Riprova tra un momento.");
   } catch (cause) {
@@ -260,8 +278,10 @@ async function saveEditorialImage(form: FormData) {
         { scope: field(form, "scope") === "chapter" ? "chapter" : "group", subsection_id: optional(form, "subsection_id"), edge: field(form, "edge") === "before" ? "before" : "after" };
       if (operation === "move_image") {
         const direction = field(form, "direction");
-        if (direction !== "up" && direction !== "down" && direction !== "first" && direction !== "last") throw new Error("Spostamento non valido.");
-        const plan = planEditorialImageMove(c.section, c.blocks, original!, direction);
+        const target = direction.startsWith("boundary:") ? { beforeBoundary: direction.slice("boundary:".length) } :
+          direction === "up" || direction === "down" || direction === "first" || direction === "last" ? direction : null;
+        if (!target) throw new Error("Spostamento non valido.");
+        const plan = planEditorialImageMove(c.section, c.blocks, original!, target);
         if (!plan) return {};
         placement = plan.placement;
         imagePlan = plan;
@@ -269,7 +289,17 @@ async function saveEditorialImage(form: FormData) {
       const image = original ?? { id: imageId, book_id: c.bookId, section_id: c.sectionId, block_type: "image", title: null, body: null,
         asset_id: null, sort_order: c.blocks.length + 1, editor_notes: null, created_at: "", updated_at: "", print_visibility: "print", layout_preset: "default",
         created_by_user_id: null, created_by_email: null, updated_by_user_id: null, updated_by_email: null } as KdpSectionBlock;
-      if (operation === "add_image" || operation === "delete_image") imagePlan = planEditorialImagePlacement(c.section, c.blocks, image, operation === "delete_image" ? null : placement);
+      if (operation === "add_image" || operation === "delete_image") {
+        const edge = field(form, "edge");
+        let before: string | undefined;
+        if (operation === "add_image" && placement.scope === "group" && edge && edge !== "before" && edge !== "after") {
+          const read = readEditorialSectionText(c.section, c.blocks);
+          const target = placement.subsection_id === null ? read.opening : read.subsections.find(item => item.marker.id === placement!.subsection_id)?.text;
+          if (!target?.group.source.blocks.some(block => block.id === edge && isTextBoundary(block))) throw new Error("Il punto di inserimento non è più disponibile.");
+          before = edge;
+        }
+        imagePlan = planEditorialImagePlacement(c.section, c.blocks, image, operation === "delete_image" ? null : placement, before);
+      }
       if (!imagePlan) imagePlan = { order: c.blocks.map(b => b.id), groups: Object.fromEntries([readEditorialSectionText(c.section, c.blocks).opening, ...readEditorialSectionText(c.section, c.blocks).subsections.map(s => s.text)].filter(g => g.format === "v2").map(g => [g.group.subsection_id ?? "opening", g.group])) };
     }
     let assetId: string | undefined;
