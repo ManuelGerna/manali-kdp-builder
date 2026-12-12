@@ -16,6 +16,7 @@ import { validateEditorialImage } from "@/lib/kdp/editorial-images";
 import { cleanupEditorialImages } from "@/lib/kdp/editorial-image-storage";
 import { parseTextChanges, type TextChange } from "@/lib/kdp/editorial-text-editor";
 import { parseEditorialGroupV2, readEditorialSectionText, sameEditorialJson, type EditorialTextGroupV2 } from "@/lib/kdp/editorial-text-v2";
+import { rebaseEditorialText, sameEditorialText } from "@/lib/kdp/editorial-text-v2-draft";
 import { editorialRichTextEnabled, editorialTextV2LocalEnabled, isEditorialTextV2Canary } from "@/lib/kdp/editorial-text-v2-gate";
 import { planEditorialImageMove, planEditorialImagePlacement, readImagePlacement, type ImagePlacement } from "@/lib/kdp/editorial-image-placement";
 import type { KdpSectionBlock } from "@/lib/kdp/section-blocks";
@@ -37,7 +38,7 @@ async function editorialClient(bookId: string) {
   if (await getBookContentMode(client, bookId) !== "editorial") throw new Error("Questo libro usa il flusso dei contenuti strutturati.");
   return client;
 }
-async function context(form: FormData) {
+async function context(form: FormData, requireRevision = true) {
   const bookId = field(form, "book_id"); const sectionId = field(form, "section_id");
   const client = await editorialClient(bookId);
   const [sections, result] = await Promise.all([listSections(client, bookId), listSectionBlocks(client, bookId)]);
@@ -46,13 +47,14 @@ async function context(form: FormData) {
   const blocks = orderEditorialBlocks(result.data.filter(b => b.section_id === sectionId));
   const map = readEditorialMap(section.settings, blocks);
   const revision = field(form, "revision");
-  if (!/^\d+$/.test(revision) || Number(revision) !== map.revision) throw new Error("Il contenuto è cambiato. Ricarica il libro prima di riprovare.");
+  if (requireRevision && (!/^\d+$/.test(revision) || Number(revision) !== map.revision)) throw new Error("Il contenuto è cambiato. Ricarica il libro prima di riprovare.");
   return { client, bookId, sectionId, section, blocks, map };
 }
 type Context = Awaited<ReturnType<typeof context>>;
 export type EditorialTextV2SaveState = {
-  status: "idle" | "saved" | "unchanged" | "error"; message: string | null;
-  revision?: number; expected?: EditorialTextGroupV2; saved?: EditorialTextGroupV2;
+  status: "idle" | "saved" | "unchanged" | "conflict" | "error"; message: string | null;
+  revision?: number; expected?: EditorialTextGroupV2; submitted?: EditorialTextGroupV2; saved?: EditorialTextGroupV2;
+  current?: EditorialTextGroupV2;
 };
 export async function saveEditorialTextV2Action(_state: EditorialTextV2SaveState, form: FormData): Promise<EditorialTextV2SaveState> {
   try {
@@ -63,20 +65,37 @@ export async function saveEditorialTextV2Action(_state: EditorialTextV2SaveState
     const expected = JSON.parse(field(form, "expected_group")) as EditorialTextGroupV2;
     const group = parseEditorialGroupV2(JSON.parse(field(form, "group")), expected);
     if (sameEditorialJson(expected, group)) return { status: "unchanged", message: "Nessuna modifica da salvare." };
-    const c = await context(form);
     const id = optional(form, "subsection_id");
-    const read = readEditorialSectionText(c.section, c.blocks);
-    const current = id === null ? read.opening : read.subsections.find(sub => sub.marker.id === id)?.text;
-    if (!enabled && current?.format !== "v2") throw new Error("V2 non è attivato per questo gruppo.");
-    if (!current || !sameEditorialJson(current.group, expected) || group.subsection_id !== id) throw new Error("Il contenuto è cambiato.");
-    const result = await applyEditorialChange(c.client, { bookId: c.bookId, sectionId: c.sectionId, revision: c.map.revision,
-      order: c.blocks.map(b => b.id), change: { operation: "save_text_v2", subsection_id: id,
-        expected_group: expected as unknown as Json, group: group as unknown as Json } });
-    if (result.error) throw new Error(result.message ?? "Salvataggio non confermato.");
-    const receipt = result.data as { revision?: number; updated?: number; group?: unknown } | null;
-    if (receipt?.revision !== c.map.revision + 1 || receipt.updated !== 1 || !sameEditorialJson(receipt.group, group)) throw new Error("Salvataggio non confermato.");
-    refresh(c.bookId);
-    return { status: "saved", message: "Testo salvato.", revision: receipt.revision, expected, saved: group };
+    const confirmed = field(form, "replace") === "yes" || field(form, "restore_recovery") === "yes"
+      ? optional(form, "confirmed_group") : null;
+    const reviewed = confirmed ? JSON.parse(confirmed) as EditorialTextGroupV2 : null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const c = await context(form, false);
+      const read = readEditorialSectionText(c.section, c.blocks);
+      const current = id === null ? read.opening : read.subsections.find(sub => sub.marker.id === id)?.text;
+      if (!current || group.subsection_id !== id) throw new Error("Questa parte non è più disponibile.");
+      if (!enabled && current.format !== "v2") throw new Error("Questo editor non è attivato per questa parte.");
+      const conflict = { status: "conflict" as const, message: null, current: current.group, revision: c.map.revision };
+      if (sameEditorialText(group, current.group)) return {
+        status: "saved", message: null, revision: c.map.revision, expected, submitted: group, saved: current.group,
+      };
+      if (reviewed && !sameEditorialText(reviewed, current.group)) return conflict;
+      const proposed = rebaseEditorialText(expected, group, current.group, !!reviewed);
+      if (!proposed) return conflict;
+      if (sameEditorialJson(proposed, current.group)) return {
+        status: "saved", message: null, revision: c.map.revision, expected, submitted: group, saved: current.group,
+      };
+      const result = await applyEditorialChange(c.client, { bookId: c.bookId, sectionId: c.sectionId, revision: c.map.revision,
+        order: c.blocks.map(b => b.id), change: { operation: reviewed ? "save_text_v2_recover" : "save_text_v2", subsection_id: id,
+          expected_group: current.group as unknown as Json, group: proposed as unknown as Json } });
+      if (result.error?.code === "40001") continue;
+      if (result.error) throw new Error("Salvataggio non confermato. Riprova.");
+      const receipt = result.data as { revision?: number; updated?: number; group?: unknown } | null;
+      if (receipt?.revision !== c.map.revision + 1 || receipt.updated !== 1 || !sameEditorialJson(receipt.group, proposed)) throw new Error("Salvataggio non confermato.");
+      refresh(c.bookId);
+      return { status: "saved", message: "Testo salvato.", revision: receipt.revision, expected, submitted: group, saved: proposed };
+    }
+    throw new Error("Il libro è in aggiornamento. Riprova tra un momento.");
   } catch (cause) {
     return { status: "error", message: `${cause instanceof Error ? cause.message : editorialRpcError(null)} La bozza è conservata.` };
   }

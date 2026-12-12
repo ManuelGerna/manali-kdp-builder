@@ -8,13 +8,45 @@ import { bootstrapEditorialMaps } from "../editorial-hierarchy.ts";
 import { convertEditorialGroupV2, convertEditorialSectionV2, readEditorialSectionText, restoreEditorialGroupV1,
   sameEditorialJson, parseEditorialGroupV2, parseLiteralDocument, paragraphLiteralText, literalParagraph, editorialSectionTextProjection } from "../editorial-text-v2.ts";
 import { editorialTextV2Extensions, fromWritingDocument, toWritingDocument } from "../editorial-text-v2-schema.ts";
-import { createEditorialTextDraftV2, readEditorialTextDraftV2, textDraftV2Dirty, textDraftV2Stale, acknowledgeEditorialTextV2 } from "../editorial-text-v2-draft.ts";
+import { createEditorialTextDraftV2, editorialDraftPlainText, readEditorialTextDraftV2, rebaseEditorialText, textDraftV2Dirty, textDraftV2Stale, acknowledgeEditorialTextV2 } from "../editorial-text-v2-draft.ts";
 import { editorialTextV2LocalEnabled, isEditorialTextV2Canary, EDITORIAL_TEXT_V2_CANARY } from "../editorial-text-v2-gate.ts";
 
 const fixture = ariesFixture();
 const sections = attachMaps(fixture.sections, bootstrapEditorialMaps(fixture.sections, fixture.blocks, fixture.project));
 const base = fixture.blocks[0];
 const row = (id: string, body: string | null, extra: Partial<typeof base> = {}) => ({ ...base, id, title: null, body, ...extra });
+
+test("A draft edited on both sides of a newly inserted image retains the image and the paragraph order", () => {
+  const rows = [row("a", "Prima"), row("b", "Dopo")];
+  const before = convertEditorialGroupV2("s", "m", rows);
+  const current = convertEditorialGroupV2("s", "m", [rows[0], row("image", null, { block_type: "image", asset_id: "asset" }), rows[1]]);
+  const draft = structuredClone(before);
+  const text = draft.nodes[0];
+  assert.equal(text.kind, "text");
+  if (text.kind !== "text") return;
+  text.doc.content = [literalParagraph("Prima modificata"), literalParagraph("Dopo modificata")];
+  const rebased = rebaseEditorialText(before, draft, current);
+  assert.ok(rebased);
+  assert.deepEqual(rebased.nodes.map(node => node.kind === "block" ? node.id : node.doc.content.map(paragraphLiteralText)),
+    [["Prima modificata"], "image", ["Dopo modificata"]]);
+  assert.deepEqual(rebased.source, current.source);
+  const otherText = current.nodes.find(node => node.kind === "text");
+  if (otherText) otherText.doc.content = [literalParagraph("Modifica concorrente")];
+  assert.equal(rebaseEditorialText(before, draft, current), null);
+});
+
+test("Draft TXT preserves accents, paragraph breaks, and readable list numbering", () => {
+  const group = convertEditorialGroupV2("s", "m", [
+    row("a", "Qualità\nriga interna"), row("b", "uno"), row("c", "due"), row("d", "ultimo"),
+  ]);
+  const segment = group.nodes[0];
+  assert.equal(segment.kind, "text");
+  if (segment.kind !== "text") return;
+  segment.doc.content[1].attrs.format = "numbered";
+  segment.doc.content[2].attrs.format = "numbered";
+  segment.doc.content[3].attrs.format = "bullet";
+  assert.equal(editorialDraftPlainText(group), "Qualità\nriga interna\n\n1. uno\n2. due\n\n• ultimo");
+});
 
 test("V2 converts every Ariete fixture field and UUID exactly once and reverses without mutation", () => {
   const before = structuredClone({ sections, blocks: fixture.blocks });

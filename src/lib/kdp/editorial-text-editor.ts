@@ -6,7 +6,7 @@ export type TextFields = { title: string | null; body: string | null };
 export type TextSnapshot = Pick<Tables<"kdp_section_blocks">, "id" | "block_type" | "title" | "body" | "asset_id" | "editor_notes">;
 export type TextChange = TextFields & { block_id: string; expected_title: string | null; expected_body: string | null };
 export type SubsectionTextDraft = {
-  version: 1; revision: number; blocks: TextSnapshot[]; values: Record<string, TextFields>;
+  version: 1; revision: number; blocks: TextSnapshot[]; values: Record<string, TextFields>; editedAt?: string;
 };
 
 export function bodyRunDocument(blocks: TextSnapshot[], values: SubsectionTextDraft["values"]): LiteralDocument {
@@ -64,7 +64,7 @@ export function editSubsectionTextDraft(draft: SubsectionTextDraft, id: string, 
   const original = baseline[field];
   const value = input.replace(/\r\n?/g, "\n") === (original ?? "").replace(/\r\n?/g, "\n")
     ? original : preserveTextNewlines(current[field] ?? "", input);
-  return { ...draft, values: { ...draft.values, [id]: { ...current, [field]: value } } };
+  return { ...draft, editedAt: new Date().toISOString(), values: { ...draft.values, [id]: { ...current, [field]: value } } };
 }
 
 export function textDraftIsStale(draft: SubsectionTextDraft, blocks: TextSnapshot[], revision: number) {

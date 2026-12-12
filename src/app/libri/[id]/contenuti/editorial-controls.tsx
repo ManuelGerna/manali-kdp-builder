@@ -9,6 +9,20 @@ type EditorialFeedback = { group: string | null | undefined; message: string; st
 const ImageFeedbackContext = createContext<{
   feedback?: EditorialFeedback; setFeedback: (feedback: EditorialFeedback) => void;
 } | null>(null);
+export const EditorialDraftTitles = createContext({ book: "Libro", chapter: "", subsection: "" });
+export function editorialDraftDate(date?: string) {
+  if (!date || !Number.isFinite(Date.parse(date))) return null;
+  return new Intl.DateTimeFormat("it-IT", { dateStyle: "long", timeStyle: "medium", timeZone: "Europe/Rome" }).format(new Date(date));
+}
+
+export function EditorialDraftDownload({ text, date, label = "Scarica bozza" }: { text: string; date?: string; label?: string }) {
+  const { book, chapter, subsection } = useContext(EditorialDraftTitles);
+  const titles = [book, chapter, subsection].filter(Boolean);
+  const when = editorialDraftDate(date);
+  const filename = titles.join(" - ").replace(/[<>:"/\\|?*\p{Cc}]/gu, "-").slice(0, 160) + " - Bozza.txt";
+  const document = [...titles, when ? `Bozza del ${when}` : "Data di salvataggio della bozza non disponibile", "", text].join("\n");
+  return <a download={filename} href={`data:text/plain;charset=utf-8,${encodeURIComponent(document)}`}>{label}</a>;
+}
 
 export function useEditorialImageFeedback() {
   return useContext(ImageFeedbackContext)?.setFeedback;
@@ -81,14 +95,15 @@ export function EditorialSectionGuard({ bookId, sectionId, groups, children }: {
   </div>;
 }
 
-export function EditorialSaveBar({ dirty, stale, pending, restored, error, storageFailed, draft, onRefresh, onDiscard, subsectionId }: {
+export function EditorialSaveBar({ dirty, stale, pending, restored, error, storageFailed, draftText, draftDate, onRefresh, onDiscard, subsectionId, conflict }: {
   dirty: boolean; stale: boolean; pending: boolean; restored: boolean; error?: string | null; storageFailed: boolean;
-  draft: unknown; onRefresh: () => void; onDiscard: () => void; subsectionId: string | null;
+  draftText: string; draftDate?: string; onRefresh?: () => void; onDiscard?: () => void; subsectionId: string | null;
+  conflict?: { savedText: string; confirmReplace: () => boolean };
 }) {
   const image = useContext(ImageFeedbackContext)?.feedback;
   const imageStatus = !dirty && !stale && !pending && !error && image?.group === subsectionId ? image : undefined;
   const message = pending || !restored ? (pending ? "Salvataggio in corso" : "") : stale
-    ? "Il testo salvato è cambiato. La tua bozza è al sicuro."
+    ? "Il testo salvato contiene altre modifiche. Il tuo testo è ancora nell’editor."
     : error ? "Errore di salvataggio" : dirty ? "Modifiche da salvare" : "Tutte le modifiche salvate";
   return <div className="editorial-save-bar">
     <button className="button" disabled={!dirty || stale || pending || !restored}>Salva modifiche</button>
@@ -99,10 +114,18 @@ export function EditorialSaveBar({ dirty, stale, pending, restored, error, stora
       {error && <p>{error}</p>}
       {storageFailed && <p>Scarica una copia prima di ricaricare la pagina.</p>}
       <div className="editorial-inline-actions">
-        <a download="bozza-editoriale.json" href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(draft))}`}>Scarica bozza</a>
-        {(stale || error) && <button type="button" disabled={pending} className="ghost-button" onClick={onRefresh}>Carica la versione salvata</button>}
-        <button type="button" disabled={pending} className="ghost-button" onClick={onDiscard}>Scarta bozza</button>
+        {conflict ? <>
+          <button type="submit" name="replace" value="yes" disabled={pending} className="button"
+            onClick={event => { if (!conflict.confirmReplace()) event.preventDefault(); }}>Salva il mio testo</button>
+          <button type="button" disabled={pending} className="ghost-button" onClick={onDiscard}>Carica il testo salvato</button>
+        </> : stale && onRefresh && <button type="button" disabled={pending} className="ghost-button" onClick={onRefresh}>Aggiorna il testo salvato</button>}
+        <EditorialDraftDownload text={draftText} date={draftDate} />
       </div>
+      {conflict && <details>
+        <summary>Confronta le versioni</summary>
+        <h4>Il mio testo</h4><pre className="editorial-draft-comparison">{draftText}</pre>
+        <h4>Testo salvato</h4><pre className="editorial-draft-comparison">{conflict.savedText}</pre>
+      </details>}
     </details>}
   </div>;
 }

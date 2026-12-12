@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { EditorialImageForm } from "./editorial-image-forms";
-import { EditorialMenu, EditorialPencil, EditorialSectionGuard } from "./editorial-controls";
+import { EditorialDraftTitles, EditorialMenu, EditorialPencil, EditorialSectionGuard } from "./editorial-controls";
 import { EditorialSubsectionTextEditor } from "./editorial-text-editor";
 import { changedSubsectionTexts, openingTextSnapshots, readSubsectionTextDraft } from "@/lib/kdp/editorial-text-editor";
 import { readEditorialSectionText, type EditorialTextGroupRead } from "@/lib/kdp/editorial-text-v2";
@@ -12,6 +12,7 @@ import { EditorialGroupV2View } from "./editorial-text-v2-render";
 import { AddImageV2, EditorialImagesV2 } from "./editorial-images-v2";
 import { chapterImages, readImagePlacement } from "@/lib/kdp/editorial-image-placement";
 const ImageContext = createContext<Record<string, { url?: string; alt?: string }>>({});
+const BookTitleContext = createContext("Libro");
 
 import { EditorialDisclosure, EditorialRevisionContext, EditorialDraftProvider, EditorialTextV2Context } from "./editorial-disclosure";
 import {
@@ -36,6 +37,7 @@ import {
 } from "./editorial-builder-forms";
 
 type EditorialBuilderProps = {
+  bookTitle?: string;
   blocksBySection: Map<string, KdpSectionBlock[]>;
   sections: KdpSection[];
   images?: Record<string, { url?: string; alt?: string }>;
@@ -56,7 +58,9 @@ function GroupEditor({ section, blocks, revision, text, images, destinations, ch
     } catch { /* The legacy editor continues to handle unavailable session storage. */ }
   }, [draftKey]);
   if ((localV2 && !recoverLegacy) || (text.format === "v2" && (localV2 || isEditorialTextV2Canary(section.book_id, section.id, text.group.subsection_id)))) {
-    return <EditorialTextV2Editor bookId={section.book_id} sectionId={section.id} revision={revision} group={text.group} images={images}>
+    const records = (section.settings as { editorial_text_recovery?: Parameters<typeof EditorialTextV2Editor>[0]["recoveries"] } | null)?.editorial_text_recovery;
+    const recoveries = Array.isArray(records) ? records.filter(record => record?.group?.subsection_id === text.group.subsection_id) : [];
+    return <EditorialTextV2Editor bookId={section.book_id} sectionId={section.id} revision={revision} group={text.group} images={images} recoveries={recoveries}>
       <AddImageV2 bookId={section.book_id} sectionId={section.id} subsectionId={text.group.subsection_id ?? undefined} />
     </EditorialTextV2Editor>;
   }
@@ -91,6 +95,7 @@ function EditorialSectionNode({ blocks, chapterNumber, index, section, sectionCo
   blocks: KdpSectionBlock[]; chapterNumber: number | null; index: number; section: KdpSection; sectionCount: number;
 }) {
   const images = useContext(ImageContext);
+  const book = useContext(BookTitleContext);
   const map = readEditorialMap(section.settings, blocks);
   const hierarchy = buildEditorialBlockHierarchy(blocks, map);
   const text = readEditorialSectionText(section, blocks);
@@ -100,8 +105,10 @@ function EditorialSectionNode({ blocks, chapterNumber, index, section, sectionCo
   const destinations = hierarchy.subsections.map(({ marker }) => ({ id: marker.id, title: getEditorialSubsectionTitle(marker.title) }));
   const sectionKind = SECTION_TYPE_LABELS[section.section_type as SectionType] ?? "Sezione";
   const openingId = `editor-${section.id}`;
-  const opening = <EditorialOpeningTextEditor section={section} blocks={hierarchy.openingBlocks} revision={map.revision}
-    destinations={destinations} images={images} text={text.opening} />;
+  const opening = <EditorialDraftTitles.Provider value={{ book, chapter: title, subsection: "" }}>
+    <EditorialOpeningTextEditor section={section} blocks={hierarchy.openingBlocks} revision={map.revision}
+      destinations={destinations} images={images} text={text.opening} />
+  </EditorialDraftTitles.Provider>;
 
   return <EditorialRevisionContext.Provider value={map.revision}>
       <EditorialDisclosure className="editorial-section-node scroll-target" id={`section-${section.id}`} targets={[openingId, ...blocks.map(b => `block-${b.id}`)]}>
@@ -163,9 +170,11 @@ function EditorialSectionNode({ blocks, chapterNumber, index, section, sectionCo
                         </div>
                       </EditorialMenu>
                     </div>
-                    <GroupEditor section={section} revision={map.revision} blocks={subsection.blocks} images={images} text={subsectionText} destinations={destinations}>
-                      <AddImage bookId={section.book_id} sectionId={section.id} subsectionId={marker.id} />
-                    </GroupEditor>
+                    <EditorialDraftTitles.Provider value={{ book, chapter: title, subsection: subsectionTitle }}>
+                      <GroupEditor section={section} revision={map.revision} blocks={subsection.blocks} images={images} text={subsectionText} destinations={destinations}>
+                        <AddImage bookId={section.book_id} sectionId={section.id} subsectionId={marker.id} />
+                      </GroupEditor>
+                    </EditorialDraftTitles.Provider>
                   </div>
                 </EditorialDisclosure>
                 {v2Mode && section.section_type === "chapter" &&
@@ -187,6 +196,7 @@ function EditorialSectionNode({ blocks, chapterNumber, index, section, sectionCo
 export function EditorialBuilder({
   blocksBySection,
   sections,
+  bookTitle = "Libro",
   images = {},
   textEditorV2Enabled = false,
 }: EditorialBuilderProps) {
@@ -198,7 +208,7 @@ export function EditorialBuilder({
   const pending = parts.filter(({ section }) => ["draft", "needs_review"].includes(section.section_status));
 
   return (
-    <ImageContext.Provider value={images}><EditorialTextV2Context.Provider value={textEditorV2Enabled}><EditorialDraftProvider>
+    <BookTitleContext.Provider value={bookTitle}><ImageContext.Provider value={images}><EditorialTextV2Context.Provider value={textEditorV2Enabled}><EditorialDraftProvider>
     <section className="editorial-builder" aria-label="Struttura editoriale del libro">
       <details className="editorial-pending">
         <summary>Attività da completare <span>{pending.length}</span></summary>
@@ -223,6 +233,6 @@ export function EditorialBuilder({
         ))}
       </div>
     </section>
-    </EditorialDraftProvider></EditorialTextV2Context.Provider></ImageContext.Provider>
+    </EditorialDraftProvider></EditorialTextV2Context.Provider></ImageContext.Provider></BookTitleContext.Provider>
   );
 }

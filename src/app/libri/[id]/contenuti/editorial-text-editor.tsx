@@ -159,9 +159,11 @@ export function EditorialSubsectionTextEditor({ bookId, sectionId, subsectionId,
       <input type="hidden" name="changes" value={JSON.stringify(changes)} />
       <EditorialSaveBar dirty={dirty} stale={stale && dirty} pending={pending} restored={restored} subsectionId={subsectionId}
         error={dirty && state.status === "error" ? state.message : null} storageFailed={storageFailed}
-        draft={draft} onRefresh={() => router.refresh()} onDiscard={() => {
-          if (confirm("Scartare la bozza e usare la versione salvata attualmente visualizzata?")) setDraft(createSubsectionTextDraft(blocks, revision));
-        }} />
+        draftText={[markerBody, ...draft.blocks.flatMap(block => {
+          const value = draft.values[block.id] ?? block;
+          return isEditableTextBlock(block) ? [value.title, value.body] : [];
+        })].filter(value => value != null).join("\n\n")} draftDate={draft.editedAt}
+        onRefresh={() => router.refresh()} />
     </form>
     <div className="editorial-text-operations" data-editorial-operation>{children}</div>
   </section>;

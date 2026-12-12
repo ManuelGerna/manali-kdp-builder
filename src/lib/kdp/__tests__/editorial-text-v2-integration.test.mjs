@@ -12,7 +12,7 @@ const f = ariesFixture(), section = attachMaps(f.sections, bootstrapEditorialMap
 const blocks = f.blocks.filter(b => b.section_id === section.id);
 const base = readEditorialSectionText(section, blocks).subsections[1].text.group;
 const proposal = () => { const group = structuredClone(base); group.nodes[0].doc.content = [literalParagraph('  Nuovo <letterale>\r\n• uno  '), literalParagraph(''), literalParagraph('Ultimo')]; return group; };
-function setup({ enabled = true, revision = 0, error, uncertain = false, canary = false, converted = false } = {}) {
+function setup({ enabled = true, revision = 0, error, uncertain = false, canary = false, converted = false, concurrent = false } = {}) {
   const calls = [];
   const selectedSection = canary ? { ...section, id: EDITORIAL_TEXT_V2_CANARY.sectionId, book_id: EDITORIAL_TEXT_V2_CANARY.bookId,
     settings: { ...section.settings, editorial_builder_v1: { ...section.settings.editorial_builder_v1,
@@ -21,9 +21,11 @@ function setup({ enabled = true, revision = 0, error, uncertain = false, canary 
     id: b.id === base.subsection_id ? EDITORIAL_TEXT_V2_CANARY.subsectionId : b.id })) : blocks;
   const selectedBase = readEditorialSectionText(selectedSection, selectedRows).subsections[1].text.group;
   const selectedProposal = structuredClone(selectedBase); selectedProposal.nodes[0].doc = proposal().nodes[0].doc;
+  const live = structuredClone(selectedBase);
+  if (concurrent) live.nodes[0].doc.content = [literalParagraph('Testo dell’altro autore')];
   const storedSection = { ...selectedSection, settings: { ...selectedSection.settings,
     editorial_builder_v1: { ...selectedSection.settings.editorial_builder_v1, revision },
-    ...(converted ? { editorial_text_v2: { version: 2, groups: { [selectedBase.subsection_id]: selectedBase } } } : {}) } };
+    ...(converted || concurrent ? { editorial_text_v2: { version: 2, groups: { [selectedBase.subsection_id]: live } } } : {}) } };
   const load = editorialTestRuntime({
     'next/cache': { revalidatePath: path => calls.push(['refresh', path]) },
     'next/navigation': { redirect() { throw new Error('No redirects from V2'); }, useRouter: () => ({ refresh() {} }) },
@@ -33,7 +35,7 @@ function setup({ enabled = true, revision = 0, error, uncertain = false, canary 
     '@/lib/kdp/sections': { listSections: async () => ({ data: [storedSection] }) },
     '@/lib/kdp/section-blocks': { listSectionBlocks: async () => ({ data: selectedRows }) },
     '@/lib/kdp/editorial-repository': { applyEditorialChange: async (_client, input) => {
-      calls.push(['rpc', input]); return error ? { error: { code: '40001' }, message: 'Conflitto.' } : { data: uncertain ? null : { revision: 1, updated: 1, group: input.change.group } };
+      calls.push(['rpc', input]); return error ? { error: { code: '40001' }, message: 'Conflitto.' } : { data: uncertain ? null : { revision: input.revision + 1, updated: 1, group: input.change.group } };
     }, editorialRpcError: () => 'Esito incerto.' },
   });
   const action = load('src/app/libri/[id]/contenuti/editorial-actions.ts').saveEditorialTextV2Action;
@@ -59,12 +61,27 @@ test('V2 action sends one atomic save and acknowledges only an exact confirmed d
   assert.deepEqual(input.order, blocks.map(b => b.id)); assert.deepEqual(input.change.expected_group, base);
 });
 
-test('V2 action preserves the draft on conflicts, uncertain responses and stale revisions', async () => {
-  for (const options of [{ revision: 1 }, { error: true }, { uncertain: true }]) {
+test('V2 action preserves the draft on uncertain responses and repeated concurrent writes', async () => {
+  for (const options of [{ error: true }, { uncertain: true }]) {
     const { action, form, calls } = setup(options); const json = form.get('group'); const result = await action({}, form);
     assert.equal(result.status, 'error'); assert.equal(result.saved, undefined); assert.match(result.message, /bozza è conservata/);
     assert.equal(form.get('group'), json); assert.equal(calls.filter(([type]) => type === 'refresh').length, 0);
   }
+});
+
+test('An unrelated revision can save; concurrent text requires the exact reviewed version', async () => {
+  let s = setup({ revision: 5 });
+  assert.equal((await s.action({}, s.form)).revision, 6);
+  s = setup({ revision: 5, concurrent: true });
+  const conflict = await s.action({}, s.form);
+  assert.equal(conflict.status, 'conflict');
+  s.form.set('replace', 'yes');
+  s.form.set('confirmed_group', JSON.stringify(s.selectedBase));
+  assert.equal((await s.action({}, s.form)).status, 'conflict');
+  assert.equal(s.calls.filter(([type]) => type === 'rpc').length, 0);
+  s.form.set('confirmed_group', JSON.stringify(conflict.current));
+  assert.equal((await s.action({}, s.form)).status, 'saved');
+  assert.equal(s.calls.find(([type]) => type === 'rpc')[1].change.operation, 'save_text_v2_recover');
 });
 
 test('Production V2 save requires the exact canary and a conversion already stored in the database', async () => {

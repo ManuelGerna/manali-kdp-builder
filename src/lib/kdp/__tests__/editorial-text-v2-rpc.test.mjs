@@ -67,6 +67,24 @@ test('No-op leaves every setting, row and revision untouched and does not activa
   assert.equal((await save(s, original, original)).updated, 0); assert.deepEqual(await state(), s);
 });
 
+test('A confirmed replacement archives the exact rich document only if its revision is current', async () => {
+  const initial = await state();
+  const prior = edited(group(initial));
+  prior.nodes.find(n => n.kind === 'text').doc.content[0].content[0].marks = [{ type: 'bold' }];
+  await save(initial, group(initial), prior);
+  const reviewed = await state();
+  const replacement = structuredClone(prior);
+  replacement.nodes.find(n => n.kind === 'text').doc.content = [literalParagraph('Testo dopo conferma')];
+  const operation = { operation: 'save_text_v2_recover', subsection_id: prior.subsection_id, expected_group: prior, group: replacement };
+  await assert.rejects(apply(reviewed, operation, { revision: reviewed.revision - 1 }), /editorial_conflict/);
+  assert.deepEqual(await state(), reviewed);
+  await apply(reviewed, operation);
+  const current = await state();
+  assert.deepEqual(group(current), replacement);
+  assert.deepEqual(current.section.settings.editorial_text_recovery.map(item => item.group), [prior]);
+  assert.deepEqual(current.blocks, initial.blocks);
+});
+
 test('Rich paragraphs and inline marks survive add, reorder and delete of complete subsections', async () => {
   let s = await state();
   const original = group(s), proposed = edited(original);

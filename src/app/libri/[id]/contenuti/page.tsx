@@ -273,6 +273,7 @@ export default async function BookContentsPage({
                   revision: map.revision, title: `${title} / ${getEditorialSubsectionTitle(rows.find(row => row.id === subsection.heading_block_id)?.title)}` }))];
             })} />
           <EditorialBuilder
+            bookTitle={book.title}
             textEditorV2Enabled={editorialRichTextEnabled() || editorialTextV2LocalEnabled()}
             images={images}
             blocksBySection={groupBlocksBySection(blocks)}
