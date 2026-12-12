@@ -1768,6 +1768,7 @@ details[open] > .editorial-node-summary::before {
 .editorial-format-button:focus-visible { outline: 2px solid var(--brand-strong); outline-offset: 2px; }
 .editorial-format-button:disabled { opacity: .55; cursor: default; }
 @media (max-width: 560px) {
+  .editorial-format-tools { gap: 3px; padding: 4px; }
   .editorial-format-button > span:not(.editorial-format-icon) { display: none; }
 }
 .editorial-v2-segment [data-editorial-format="heading"], .editorial-v2-document h4 { font-weight: 700; }
